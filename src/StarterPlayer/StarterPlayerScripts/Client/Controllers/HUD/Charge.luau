@@ -84,7 +84,7 @@ function Charge.create(newEnv: UiKit.Env): Frame
 					Size = UDim2.new(1, -2 * RIM, 1, -2 * RIM),
 				})
 			elseif name == "Denied" then
-				refuse(dash)
+				refuse(if info.ability == "jump" then jump else dash)
 			end
 		end)
 	end

@@ -141,6 +141,13 @@ function Schema.sanitize(raw: any): Profile
 	return profile
 end
 
+-- True for data saved by a newer build (seen after a rollback). Loading it would drop what this
+-- build does not know, so such a session must not load.
+function Schema.isNewer(raw: any): boolean
+	local version = if type(raw) == "table" then raw.version else nil
+	return finite(version) and version > Schema.VERSION
+end
+
 -- Accepts nil, old and damaged data.
 function Schema.migrate(raw: any): Profile
 	local data = tableOf(raw)

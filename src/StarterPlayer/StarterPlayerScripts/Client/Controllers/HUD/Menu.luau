@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HUD = script.Parent
 local Config = require(ReplicatedStorage.Shared.Config)
 local Profile = require(HUD.Parent.Profile)
+local Invite = require(HUD.Invite)
 local UiKit = require(HUD.UiKit)
 local Windows = require(HUD.Windows)
 
@@ -47,7 +48,17 @@ function Menu.create(newEnv: UiKit.Env): Frame
 			end
 		end
 	end
-	root.Size = UDim2.fromOffset(count * LAYOUT.Size + math.max(0, count - 1) * LAYOUT.Gap, LAYOUT.Size)
+	local function resize()
+		root.Size = UDim2.fromOffset(count * LAYOUT.Size + math.max(0, count - 1) * LAYOUT.Gap, LAYOUT.Size)
+	end
+	resize()
+	Invite.whenAvailable(function()
+		local button = UiKit.iconButton(root, { icon = "invite", text = "초대", size = LAYOUT.Size, onClick = Invite.prompt })
+		button.root.LayoutOrder = #ITEMS + 1
+		button.root.Name = "Invite"
+		count += 1
+		resize()
+	end)
 	root.Position = UDim2.new(0.5, 0, 1, -Config.Ui.Margin)
 	return root
 end

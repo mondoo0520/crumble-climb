@@ -546,6 +546,45 @@ Shop.debug.equip(player, id: string): (boolean, string)
 - 완등 종: 리드가 더하는 `Bell` 리모트 (서버 → 모두, `(userId, bellId)`)가 오면 그 종 치장의 소리를 낸다. `bellId`가 빈 글자면 기본 종이다.
 - 남의 이동기 소리는 `AbilityFx`가 올 때 그 자리에서 3D로 내고 동시에 8개를 넘기지 않는다. 자기 이동기 소리는 `Movement`의 신호를 듣는다.
 
+### 13.4 M4에서 확정한 것 (2026-12-30, 리드 확인)
+
+광장
+
+- 광장은 `Workspace.Lobby.Plaza` 모델이다. 소품마다 속성 `Source`가 `"template"` 또는 `"parts"`다.
+- 템플릿의 기준점은 바닥 가운데, 앞은 -Z다. `Stall`과 `StampStand`에는 `Prompt`, `BoardFrame`에는 `Face` 자식 파트가 있어야 하고, 없으면 경고하고 파트로 짓는다. 템플릿이 차지하는 크기는 `Config.Lobby.Templates`에 있다. 모델 크기를 바꾸면 같이 고친다.
+- 프롬프트의 속성 `WT_Open`이 열 창 이름이다 (`Shop`, `Attendance`). `WT_Display`는 안 보이는 파트이고 속성 `Direction`이 마네킹이 보는 방향이다.
+- 순위판 면은 13.4 × 10이고 Front 면에 그린다. 연습 굴뚝 벽의 `WallId`는 901, 902다.
+- 서버가 시작할 때 `Baseplate`와 `SpawnLocation`은 색과 재질만 바뀐다. 위치는 그대로다.
+
+순위
+
+- Studio에서 API 접근이 켜져 있으면 저장소 이름 끝에 `_Studio`가 붙는다. `Workspace` 속성 `WT_BoardMode`는 `"store"` 또는 `"memory"`다.
+- 저장은 더 높은 값만 남긴다. 입장할 때 0도 저장하지만 순위판에는 1 이상만 보인다.
+- 테스트 훅: 서버 `WT_Debug`의 `boardSet(board, userId, value)`, `boardRefresh`, `boardSnapshot`. 클라이언트 `LocalPlayer.WT_BoardDebug`의 `boardState`, `inviteState`, `inviteForce`.
+
+소리
+
+- `Sound.play(key): boolean`. 인스턴스는 `SoundService.WT_Sound`에 시작할 때 한 번 만든다. 리스너만 `CurrentCamera` 아래 `WT_Listener`이고 상호작용 그룹은 `WT_Others`다.
+- `UiKit.Pressed`: 키트의 켜진 버튼이 눌리면 온다.
+- 종은 앞 종이 시작하고 `Config.Sound.BellHold`(0.6초) 안이면 버린다.
+- `Config.Sound.Start[key]`는 파일 앞의 무음을 건너뛰는 초다. 에셋을 바꾸면 다시 재거나 지운다. `row.volume`은 1을 넘어도 된다.
+- 테스트 훅 `LocalPlayer.WT_SoundDebug`: `state`, `play`, `bell`, `other`.
+- 안 쓰는 키: `ui_open`(창 열림 신호가 없다), `tick`(맞는 이벤트가 없다), `hit`(id가 0이다).
+
+판 규칙과 저장 (코드 점검 뒤 바꾼 것)
+
+- 층 최소 시간은 난이도 단계별로 `Config.AntiCheat.MinFloorSeconds = { 5, 6, 7 }`초다. 정상은 마지막 골에서 1.5초 뒤부터 인정한다. 시간이 차기 전에 골에 닿으면 기억해 두었다가, 시간이 찼을 때 골 높이 이상에 있으면 통과로 친다. 봇은 이 시간을 보지 않는다.
+- 위치 표본(0.1초) 사이의 이동을 예산 둘(옆, 위)로 본다. 초당 40씩 차고 한 번에 옆 30, 위 22까지 쓴다. 넘으면 "점프"로 세고 층 시간을 다시 잰다. 낙하는 제한이 없다.
+- 세지 않는 것: 자기 층이나 아래 층의 출발 발판으로 간 것(위험물에 맞으면 클라이언트가 스스로 간다), 서버가 옮긴 뒤 1초, 리스폰 뒤 첫 표본.
+- 한 판에 세 번째 점프부터는 그 층의 출발 발판으로 되돌린다. 앞의 두 번은 지연일 수 있어서 넘긴다.
+- 한계: 허용 속도 안에서 나는 치트는 막지 못한다. 근본 대책인 Server Authority는 이동기를 다시 짜야 해서 하지 않았다.
+- `Round.Ended`는 `(rows, participants)`를 준다. 줄은 접속 중이고 이번 판에 탑에 들어온 적 있는 사람이다 (나갔다 돌아와도 남는다). `participants`는 나간 사람까지 센 참가자 수이고 우승 조건(`WinMinPlayers`)에 쓴다.
+- 테스트 훅 `fast`는 층 시간과 위치 검사를 둘 다 끈다. `state`의 플레이어 줄에 `strikes`가 있다. `tp`는 위치 검사에 걸리지 않는다.
+- `Movement.Fired`의 `"Denied"` 정보에 `ability`(`"jump"` 또는 `"dash"`)가 있다. 게이지는 그 능력 것만 깜빡인다.
+- 저장된 `version`이 이 빌드보다 높으면 불러오지 않고 쓰지도 않는다 (`Session` 옵션 `tooNew`, `Schema.isNewer`).
+- 게임패스 소유 확인은 빠른 시도(`PassAttempts`) 뒤에도 `PassSlowRetry`(45초) 간격으로 그 플레이어가 있는 동안 계속한다.
+- 남의 이동기 효과는 `Config.Effects.MaxDistance + Relay.Margin`보다 먼 플레이어에게는 서버가 보내지 않는다.
+
 ## 9. 결정 기록
 
 근거는 `docs/research/movement.md`와 `docs/research/server-authority.md`에 있다. 2026-12-29에 리드가 정했다.

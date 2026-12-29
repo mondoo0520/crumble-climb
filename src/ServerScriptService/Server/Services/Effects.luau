@@ -65,9 +65,20 @@ local function onEvent(remote: RemoteEvent, sender: Player, name: unknown, posit
 	if not root or not root:IsA("BasePart") or not Effects.check(name, position, direction, root.Position) then
 		return
 	end
+	-- Clients skip effects far from their camera anyway: those are not sent at all.
+	local limit = Config.Effects.MaxDistance + relay.Margin
 	for _, other in Players:GetPlayers() do
 		if other ~= sender then
-			remote:FireClient(other, sender.UserId, name, position, direction)
+			local otherCharacter = other.Character
+			local otherRoot = otherCharacter and otherCharacter:FindFirstChild("HumanoidRootPart")
+			-- Without a character the camera can be anywhere.
+			if
+				not otherRoot
+				or not otherRoot:IsA("BasePart")
+				or (otherRoot.Position - root.Position).Magnitude <= limit
+			then
+				remote:FireClient(other, sender.UserId, name, position, direction)
+			end
 		end
 	end
 end

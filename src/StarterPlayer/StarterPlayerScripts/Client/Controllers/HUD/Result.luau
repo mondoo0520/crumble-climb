@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Invite = require(script.Parent.Invite)
 local Windows = require(script.Parent.Windows)
 
 export type ResultRow = {
@@ -49,6 +50,10 @@ function Result.build(ctx: Windows.Context)
 	local kit, profile, tokens = ctx.kit, ctx.profile, ctx.tokens
 	local color = tokens.Color
 	local left = Enum.TextXAlignment.Left
+
+	Invite.whenAvailable(function()
+		Invite.headerButton(ctx.header)
+	end)
 
 	-- Coins of this round
 	local hero = kit.group(ctx.body, { Size = UDim2.new(1, 0, 0, HERO) })

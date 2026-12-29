@@ -190,7 +190,7 @@ local function startPhase(phase: string)
 	elseif phase == "Ending" then
 		local rows = State.rows(state)
 		Net.get("RoundResult"):FireAllClients(rows)
-		Round.Ended:Fire(rows)
+		Round.Ended:Fire(rows, State.participants(state))
 		for _, player in Players:GetPlayers() do
 			local record = state.records[player.UserId]
 			if record and record.entered then
@@ -245,6 +245,8 @@ local function run(command: State.Command)
 		clearFloor(id, player, floor, command.ghost == true)
 	elseif kind == "finish" then
 		finish(id, player, command.place or 0)
+	elseif kind == "strike" then
+		warn(`[Round] position jumps of user {id} are undone for the rest of this round`)
 	elseif player and kind == "ghost" then
 		Net.get("Notice"):FireClient(player, "Ghost")
 	elseif player and kind == "move" then
@@ -277,11 +279,15 @@ local function sample(player: Player, now: number)
 	local record = state.records[player.UserId]
 	local character = player.Character
 	if not record or not character or state.phase == "Ending" then
+		if record then
+			State.lost(state, player.UserId)
+		end
 		return
 	end
 	local root = character:FindFirstChild("HumanoidRootPart")
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if not root or not root:IsA("BasePart") or not humanoid or humanoid.Health <= 0 then
+		State.lost(state, player.UserId)
 		return
 	end
 	local position = root.Position
@@ -392,6 +398,7 @@ function Round.snapshot(): any
 				place = record.place,
 				coins = record.coins,
 				entered = record.entered,
+				strikes = record.strikes,
 			}
 		end
 	end
@@ -430,6 +437,7 @@ function debugApi.tp(userId: number, n: number): boolean
 	local player = Players:GetPlayerByUserId(userId)
 	if player then
 		moveTo(player, tower.startCFrame(n))
+		State.moved(state, userId, Workspace:GetServerTimeNow())
 	end
 	return player ~= nil
 end
@@ -446,7 +454,7 @@ function debugApi.setCollapse(on: boolean)
 end
 
 function debugApi.setFast(on: boolean)
-	state.minFloorSeconds = if on then 0 else Config.AntiCheat.MinFloorSeconds
+	state.fast = on
 end
 
 function debugApi.setSeed(value: number)

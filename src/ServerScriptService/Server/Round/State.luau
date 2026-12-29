@@ -7,6 +7,7 @@ local Schedule = require(script.Parent.Schedule)
 local PAUSED_ROUND_CAP = 600 -- TODO(Config): longest round while collapses are off
 local MOVE_GRACE = 0.6 -- TODO(Config): fall checks pause this long after a move (old positions still arrive)
 local MAX_DISTANCE = 2000 -- TODO(Config): positions further than this from the tower are ignored
+local TRACK_GRACE = 1 -- TODO(Config): jump checks pause this long after a server move (old positions still arrive)
 
 export type Phase = "Intermission" | "Active" | "Ending"
 export type Record = {
@@ -25,9 +26,20 @@ export type Record = {
 	coins: number,
 	bonus: number,
 	step: number, -- bots only: seconds per floor
+	tookPart: boolean, -- was in the tower this round; a rejoin does not reset it
+	early: boolean, -- touched the goal of the current floor before the floor timer ran out
+	lastAt: number, -- time of the last tracked position sample, 0 = none
+	lastX: number,
+	lastY: number,
+	lastZ: number,
+	trackFrom: number, -- jump checks start again at this time
+	flatLeft: number, -- studs the character may still move sideways at once; refills with time
+	upLeft: number, -- same, upward
+	strikes: number, -- samples that moved farther than a character can
 }
 -- kind: "phase" (phase), "warn" / "collapse" (floor), "ghost" (id), "move" (id, floor; 0 = plaza),
--- "clear" (id, floor, ghost), "finish" (id, place; 0 = ghost), "speedup" (interval, factor)
+-- "clear" (id, floor, ghost), "finish" (id, place; 0 = ghost), "speedup" (interval, factor),
+-- "strike" (id): from now on position jumps of this player are undone
 export type Command = {
 	kind: string,
 	id: number?,
@@ -56,7 +68,7 @@ export type State = {
 	skip: boolean, -- start as soon as the tower is ready
 	collapseOn: boolean,
 	capAt: number, -- end of a round without collapses
-	minFloorSeconds: number,
+	fast: boolean, -- test mode: no floor timer, no jump checks
 	finishers: number,
 	schedule: any, -- Schedule.Schedule?, only during and after Active
 	records: { [number]: Record },
@@ -80,6 +92,16 @@ local function clearRecord(r: Record)
 	r.nextFallCheck = 0
 	r.coins = 0
 	r.bonus = 0
+	r.tookPart = false
+	r.early = false
+	r.lastAt = 0
+	r.lastX = 0
+	r.lastY = 0
+	r.lastZ = 0
+	r.trackFrom = 0
+	r.flatLeft = 0
+	r.upLeft = 0
+	r.strikes = 0
 end
 
 function State.new(config: any, now: number): State
@@ -92,7 +114,7 @@ function State.new(config: any, now: number): State
 		skip = false,
 		collapseOn = config.Round.CollapseEnabled,
 		capAt = 0,
-		minFloorSeconds = config.AntiCheat.MinFloorSeconds,
+		fast = false,
 		finishers = 0,
 		schedule = nil,
 		records = {},
@@ -104,6 +126,95 @@ local function collapsedFloors(s: State): number
 	return if s.schedule then s.schedule.collapsed else 0
 end
 State.collapsed = collapsedFloors
+
+-- Seconds a floor takes at the very least (n = Floors + 1: the way from the last goal to the summit).
+local function minSeconds(s: State, n: number): number
+	if s.fast then
+		return 0
+	end
+	local anti = s.config.AntiCheat
+	local tower = s.config.Tower
+	if n > tower.Floors then
+		return anti.MinSummitSeconds or 0
+	end
+	local value = anti.MinFloorSeconds
+	if type(value) == "table" then
+		local tiers = tower.TierByFloor
+		return value[if tiers then tiers[n] or 1 else 1] or 0
+	end
+	return value
+end
+
+-- The server moves this character: the next samples jump and must not count as cheating.
+local function move(s: State, r: Record, now: number, floor: number)
+	r.nextFallCheck = now + MOVE_GRACE
+	r.lastAt = 0
+	r.trackFrom = now + TRACK_GRACE
+	r.early = false
+	push(s, { kind = "move", id = r.id, floor = floor })
+end
+
+-- Same for a move the state machine did not order (test hook).
+function State.moved(s: State, id: number, now: number)
+	local r = s.records[id]
+	if r then
+		r.nextFallCheck = now + MOVE_GRACE
+		r.lastAt = 0
+		r.trackFrom = now + TRACK_GRACE
+		r.early = false
+	end
+end
+
+-- The character is dead or missing: the next sample starts a new track (a respawn is not a teleport).
+function State.lost(s: State, id: number)
+	local r = s.records[id]
+	if r then
+		r.lastAt = 0
+	end
+end
+
+-- True when the place is the start pad of the player's floor or of a lower one. Going there gains nothing,
+-- and the client goes there by itself after a hazard hit.
+local function atStart(s: State, r: Record, x: number, y: number, z: number): boolean
+	local tower = s.config.Tower
+	local start = tower.StartLocal
+	local radius = s.config.AntiCheat.StartRadius
+	if not start or not radius then
+		return false
+	end
+	local dx, dz = x - start.X, z - start.Z
+	if dx * dx + dz * dz > radius * radius then
+		return false
+	end
+	local height = y - start.Y
+	local below = math.floor(height / tower.FloorHeight + 0.5) -- floors below that pad
+	return below >= 0 and below < r.current and math.abs(height - below * tower.FloorHeight) <= radius
+end
+
+-- True when this sample is farther from the last one than a character can move in that time.
+-- Two budgets, sideways and upward: each refills with time up to a burst. Falling is not limited.
+-- This stops plain teleports only: flying at the allowed speeds still passes.
+local function jumped(s: State, r: Record, now: number, x: number, y: number, z: number): boolean
+	local anti = s.config.AntiCheat
+	if not anti.MaxFlatSpeed then
+		return false
+	end
+	local far = false
+	if r.lastAt > 0 and now >= r.trackFrom then
+		local dt = now - r.lastAt
+		local dx, dz = x - r.lastX, z - r.lastZ
+		r.flatLeft = math.min(anti.FlatBurst, r.flatLeft + anti.MaxFlatSpeed * dt) - math.sqrt(dx * dx + dz * dz)
+		r.upLeft = math.min(anti.UpBurst, r.upLeft + anti.MaxUpSpeed * dt) - math.max(y - r.lastY, 0)
+		if r.flatLeft < 0 or r.upLeft < 0 then
+			far = not atStart(s, r, x, y, z)
+			r.flatLeft, r.upLeft = anti.FlatBurst, anti.UpBurst
+		end
+	else
+		r.flatLeft, r.upLeft = anti.FlatBurst, anti.UpBurst
+	end
+	r.lastAt, r.lastX, r.lastY, r.lastZ = now, x, y, z
+	return far
+end
 
 -- Floor `collapsed` is gone: everyone at or below it who has not finished becomes a ghost above it.
 local function haunt(s: State, r: Record, collapsed: number, now: number)
@@ -120,8 +231,7 @@ local function haunt(s: State, r: Record, collapsed: number, now: number)
 		end
 		-- After the last floor the round is over and everyone goes to the plaza anyway.
 		if collapsed < s.config.Tower.Floors then
-			r.nextFallCheck = now + MOVE_GRACE
-			push(s, { kind = "move", id = r.id, floor = r.current })
+			move(s, r, now, r.current)
 		end
 	end
 end
@@ -137,6 +247,7 @@ function State.join(s: State, id: number, name: string, now: number, botStep: nu
 	r.connected = true
 	r.entered = false
 	r.floorSince = now
+	r.lastAt = 0
 	if s.phase == "Active" then
 		haunt(s, r, collapsedFloors(s), now)
 	end
@@ -212,14 +323,15 @@ end
 
 local function enter(s: State, r: Record, now: number)
 	r.entered = true
+	r.tookPart = true
 	r.floorSince = now
+	r.lastAt = 0
 	if r.ghost and not r.bot then
 		push(s, { kind = "ghost", id = r.id })
 	end
 	-- Late entry, or somebody who came back: their floor is higher up.
 	if r.current > 1 and not r.bot then
-		r.nextFallCheck = now + MOVE_GRACE
-		push(s, { kind = "move", id = r.id, floor = r.current })
+		move(s, r, now, r.current)
 	end
 end
 
@@ -231,14 +343,17 @@ function State.touchGoal(s: State, id: number, n: number, now: number): boolean
 	end
 	if not r.entered then
 		r.entered = true
+		r.tookPart = true
 		r.floorSince = now
 	end
-	if now - r.floorSince < s.minFloorSeconds then
+	if not r.bot and now - r.floorSince < minSeconds(s, n) then
+		r.early = true -- counts later, even if the player has climbed on by then
 		return false
 	end
 	r.floor += 1
 	r.current = n + 1
 	r.floorSince = now
+	r.early = false
 	push(s, { kind = "clear", id = id, floor = n, ghost = r.ghost })
 	return true
 end
@@ -247,6 +362,9 @@ end
 function State.touchSummit(s: State, id: number, now: number): boolean
 	local r = s.records[id]
 	if not r or s.phase ~= "Active" or r.done or r.current ~= s.config.Tower.Floors + 1 then
+		return false
+	end
+	if not r.bot and now - r.floorSince < minSeconds(s, s.config.Tower.Floors + 1) then
 		return false
 	end
 	r.done = true
@@ -295,10 +413,10 @@ function State.observe(
 	local overBase = math.abs(x) <= half and math.abs(z) <= half and y >= -fallMargin and y <= tower.FloorHeight
 
 	if s.phase ~= "Active" then
+		r.lastAt = 0
 		-- Nobody may stand where the next tower is built or wait behind the gate.
 		if s.phase == "Intermission" and (overBase or inTower) and now >= r.nextFallCheck then
-			r.nextFallCheck = now + MOVE_GRACE
-			push(s, { kind = "move", id = id, floor = 0 })
+			move(s, r, now, 0)
 		end
 		return
 	end
@@ -309,7 +427,26 @@ function State.observe(
 		end
 		return
 	end
-	if inGoal and State.touchGoal(s, id, r.current, now) then
+	if not s.fast and jumped(s, r, now, x, y, z) then
+		r.strikes += 1
+		r.floorSince = now
+		r.early = false
+		-- The first ones may be lag. From MaxStrikes on, every jump is undone.
+		local limit = s.config.AntiCheat.MaxStrikes
+		if r.strikes >= limit then
+			if r.strikes == limit then
+				push(s, { kind = "strike", id = id })
+			end
+			move(s, r, now, r.current)
+			return
+		end
+	end
+	-- A goal touched too early counts once the timer is up, as long as the player is still up there.
+	local reached = inGoal
+	if not reached and r.early and r.current <= tower.Floors and tower.GoalLocal then
+		reached = y >= (r.current - 1) * tower.FloorHeight + tower.GoalLocal.Y - 1
+	end
+	if reached and State.touchGoal(s, id, r.current, now) then
 		return
 	end
 	if inSummit and State.touchSummit(s, id, now) then
@@ -317,8 +454,7 @@ function State.observe(
 	end
 	if now >= r.nextFallCheck then
 		if y < (r.current - 1) * tower.FloorHeight - fallMargin then
-			r.nextFallCheck = now + MOVE_GRACE
-			push(s, { kind = "move", id = id, floor = r.current })
+			move(s, r, now, r.current)
 		else
 			r.nextFallCheck = now + s.config.Round.FallCheckInterval
 		end
@@ -329,8 +465,7 @@ end
 function State.respawned(s: State, id: number, now: number)
 	local r = s.records[id]
 	if r and s.phase == "Active" and r.entered then
-		r.nextFallCheck = now + MOVE_GRACE
-		push(s, { kind = "move", id = id, floor = r.current })
+		move(s, r, now, r.current)
 	end
 end
 
@@ -363,6 +498,7 @@ function State.tick(s: State, now: number)
 	for _, r in s.records do
 		if r.bot then
 			r.entered = true
+			r.tookPart = true
 			if now - r.floorSince >= r.step then
 				if r.current > s.config.Tower.Floors then
 					State.touchSummit(s, r.id, now)
@@ -444,11 +580,22 @@ function State.warnFloor(s: State): number
 	return if s.phase == "Active" then Schedule.warnFloor(s.schedule) else 0
 end
 
--- Result table: finishers by place, then floors, coins, name. Only people who took part.
+-- How many took part this round, including those who left since.
+function State.participants(s: State): number
+	local count = 0
+	for _, r in s.records do
+		if r.tookPart then
+			count += 1
+		end
+	end
+	return count
+end
+
+-- Result table: finishers by place, then floors, coins, name. Only people who took part and are still here.
 function State.rows(s: State): { Row }
 	local rows: { Row } = {}
 	for _, r in s.records do
-		if r.connected and r.entered then
+		if r.connected and r.tookPart then
 			table.insert(rows, {
 				userId = r.id,
 				name = r.name,

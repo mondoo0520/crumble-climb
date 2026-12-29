@@ -27,7 +27,8 @@ local PLAYER_GROUP = "Players"
 
 export type FiredName = "DoubleJump" | "Dash" | "DashEnd" | "WallKick" | "Land" | "Denied"
 export type DenyReason = "cooldown" | "air" | "disabled"
-export type FiredInfo = { position: Vector3, direction: Vector3, reason: DenyReason? }
+-- ability: only with "Denied", which ability said no.
+export type FiredInfo = { position: Vector3, direction: Vector3, reason: DenyReason?, ability: ("jump" | "dash")? }
 export type Rig = {
 	character: Model,
 	humanoid: Humanoid,
@@ -93,8 +94,13 @@ local function canAct(r: Rig): boolean
 		and state ~= Enum.HumanoidStateType.Dead
 end
 
-local function deny(r: Rig, reason: DenyReason)
-	fired:Fire("Denied", { position = r.root.Position, direction = r.root.CFrame.LookVector, reason = reason })
+local function deny(r: Rig, ability: "jump" | "dash", reason: DenyReason)
+	fired:Fire("Denied", {
+		position = r.root.Position,
+		direction = r.root.CFrame.LookVector,
+		reason = reason,
+		ability = ability,
+	})
 end
 
 -- nil when a dash may start now.
@@ -160,7 +166,7 @@ local function pressJump(): string
 	local airborne = isAirborne(r)
 	if not enabled then
 		if airborne then
-			deny(r, "disabled")
+			deny(r, "jump", "disabled")
 		end
 		return "disabled" -- the default ground jump still works
 	end
@@ -222,7 +228,7 @@ local function pressDash(): string
 	end
 	local block = dashBlock(r)
 	if block then
-		deny(r, block)
+		deny(r, "dash", block)
 		return block
 	end
 	local direction = flatten(r.humanoid.MoveDirection)
@@ -301,7 +307,7 @@ local function step(r: Rig, dt: number)
 		if now > jumpWantedUntil then
 			jumpWantedUntil = 0
 			if jumpWantedInAir then
-				deny(r, "air") -- only now is it certain the press was not an early ground jump
+				deny(r, "jump", "air") -- only now is it certain the press was not an early ground jump
 			end
 		elseif not isAirborne(r) then
 			r.humanoid:ChangeState(Enum.HumanoidStateType.Jumping)

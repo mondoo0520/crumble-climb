@@ -127,6 +127,12 @@ local DRAW: { [string]: Draw } = {
 		shape(holder, 0.5, 0.26, 0.46, 0.46, color, 0.5)
 		shape(holder, 0.5, 0.78, 0.84, 0.42, color, 0.45)
 	end,
+	invite = function(holder, _size, color) -- person with a plus
+		shape(holder, 0.38, 0.28, 0.42, 0.42, color, 0.5)
+		shape(holder, 0.38, 0.78, 0.74, 0.4, color, 0.45)
+		shape(holder, 0.84, 0.32, 0.36, 0.12, color, 0.5)
+		shape(holder, 0.84, 0.32, 0.12, 0.36, color, 0.5)
+	end,
 	mouse = function(holder, _size, color)
 		shape(holder, 0.5, 0.5, 0.66, 1, color, 0.5)
 		shape(holder, 0.5, 0.3, 0.1, 0.24, WHITE, 0.5)

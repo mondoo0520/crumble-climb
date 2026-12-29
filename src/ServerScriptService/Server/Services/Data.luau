@@ -219,6 +219,7 @@ local function newSession(player: Player): Session.Session
 		store = store :: Session.Store,
 		settings = Config.Data,
 		clean = Schema.migrate,
+		tooNew = Schema.isNewer,
 		now = os.time,
 		wait = function(seconds: number)
 			task.wait(seconds)

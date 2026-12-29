@@ -3,9 +3,11 @@
 -- A component is a small table: `root` is the instance, the rest are functions. Guide: docs/ui/uikit.md
 
 local GuiService = game:GetService("GuiService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
+local Signal = require(ReplicatedStorage.Shared.Signal)
 local Icons = require(script.Parent.Icons)
 local Tokens = require(script.Parent.Tokens)
 
@@ -59,7 +61,8 @@ export type Env = {
 	climbing: () -> boolean,
 }
 
-local UiKit = {}
+local pressed: Signal.Signal<> = Signal.new()
+local UiKit = { Pressed = pressed } -- fires when any enabled button of the kit is activated (for sound)
 
 -- Building blocks
 
@@ -221,6 +224,11 @@ local function rawButton(parent: Instance, radius: number, color: Color3, props:
 	end
 	UiKit.round(button, radius)
 	UiKit.pressable(button, radius)
+	button.Activated:Connect(function()
+		if button.Active then
+			pressed:Fire()
+		end
+	end)
 	button.Parent = parent
 	return button
 end

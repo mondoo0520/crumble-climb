@@ -65,7 +65,8 @@ local function checkTitles(player: Player, profile: Data.Profile)
 		local value = if title.stat == "stamps"
 			then profile.attendance.day
 			else (profile.stats :: any)[title.stat]
-		if value >= title.goal and not profile.titles[title.id] then
+		-- A stat this build does not know must not stop the other titles.
+		if type(value) == "number" and value >= title.goal and not profile.titles[title.id] then
 			Progress.award(player, title.id)
 		end
 	end
@@ -110,10 +111,12 @@ local function record(player: Player, result: Result): boolean
 	end)
 end
 
--- Takes the rows of Round.Ended. Players who left before the end have no row.
+-- Takes the rows of Round.Ended and how many took part. Players who left before the end have no row,
+-- but they still count as opponents for a win.
 -- "Clean" means no hazard hit; falls are not tracked. The hits come from the client (WT_Hits),
 -- so only a title may depend on them.
-function Progress.onRoundResult(rows: { Row })
+function Progress.onRoundResult(rows: { Row }, participants: number?)
+	local took = participants or #rows
 	for _, row in rows do
 		local player = Players:GetPlayerByUserId(row.userId)
 		if player then
@@ -123,7 +126,7 @@ function Progress.onRoundResult(rows: { Row })
 			local result: Result = {
 				floors = row.floor,
 				finished = finished,
-				won = row.place == 1 and #rows >= Config.Progress.WinMinPlayers,
+				won = row.place == 1 and took >= Config.Progress.WinMinPlayers,
 				clean = finished and not row.ghost and hits == 0,
 				hits = hits,
 			}

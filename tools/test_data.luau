@@ -159,6 +159,7 @@ end
 local function session(store: any, owner: string): any
 	return Session.new({
 		key = "User_1", userId = 1, owner = owner, store = store, settings = LIMITS, clean = Schema.migrate,
+		tooNew = Schema.isNewer,
 		now = function(): number
 			return clock
 		end,
@@ -898,6 +899,36 @@ do -- Studio
 	online.studio = true
 	local t = boot(online)
 	check(ready(t.join(-1)) and online.storeName == "Profiles_Studio", "Studio with API access has its own store")
+end
+
+do -- data saved by a newer build is neither loaded nor overwritten
+	local store = flaky()
+	local a = session(store, "A")
+	Session.load(a)
+	a.profile.coins = 70
+	Session.markDirty(a)
+	Session.close(a)
+	local version = Schema.VERSION + 1
+	store.update("User_1", function(raw: any): any
+		raw.profile.version = version
+		raw.profile.future = "kept"
+		return raw
+	end)
+	local calls = store.calls
+	local b = session(store, "B")
+	equal(Session.load(b), false, "newer data does not load")
+	equal(b.status, "failed", "the session failed")
+	equal(b.reason, "saved by a newer version", "and says why")
+	equal(store.calls, calls + 1, "without trying again")
+	equal(Session.save(b), false, "nothing is written")
+	local seen = store.peek()
+	check(
+		seen.profile.version == version and seen.profile.future == "kept" and seen.profile.coins == 70 and seen.lock == nil,
+		"the newer data is untouched"
+	)
+	equal(Schema.isNewer({ version = Schema.VERSION }), false, "the own version is not newer")
+	equal(Schema.isNewer(nil), false, "no data is not newer")
+	equal(Schema.isNewer({ version = "9" }), false, "a damaged version is not newer")
 end
 
 print(`test_data: {passed}/{total} passed`)

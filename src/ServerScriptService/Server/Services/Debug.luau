@@ -111,6 +111,19 @@ function ops.spend(userId: any, amount: any)
 	return { ok = need("Reward").spend(playerOf(userId), assert(tonumber(amount), "spend needs a number"), "debug") }
 end
 
+function ops.boardRefresh()
+	need("Leaderboard").debug.refresh()
+	return { ok = true }
+end
+
+function ops.boardSet(board: any, userId: any, value: any)
+	return { ok = need("Leaderboard").debug.set(board, userId, value) }
+end
+
+function ops.boardSnapshot()
+	return need("Leaderboard").debug.snapshot()
+end
+
 function ops.day(offset: any)
 	need("Attendance").debug.setDayOffset(tonumber(offset) or 0)
 	return { ok = true, offset = tonumber(offset) or 0 }

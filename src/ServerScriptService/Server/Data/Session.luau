@@ -26,6 +26,7 @@ export type Options = {
 	store: Store,
 	settings: Settings,
 	clean: (any) -> any, -- returns a fresh valid profile
+	tooNew: ((any) -> boolean)?, -- true for saved data this build must not load
 	now: () -> number,
 	wait: (number) -> (),
 }
@@ -113,11 +114,17 @@ function Session.load(s: Session): boolean
 	local failures, blocks = 0, 0
 	while true do
 		local profile: any = nil
+		local newer = false
 		local ok, err = pcall(options.store.update, options.key, function(raw: any): (any, { number }?)
 			-- May run several times for one call; the last run counts.
 			profile = nil
+			newer = false
 			local record = if type(raw) == "table" then raw else {}
 			if heldByOther(s, record) then
+				return nil
+			end
+			if options.tooNew and options.tooNew(record.profile) then
+				newer = true
 				return nil
 			end
 			profile = options.clean(record.profile)
@@ -128,6 +135,11 @@ function Session.load(s: Session): boolean
 			s.savedAt = options.now()
 			s.status = "ready"
 			return true
+		end
+		if ok and newer then
+			-- Trying again cannot help, and writing would destroy the newer data.
+			s.reason = "saved by a newer version"
+			break
 		end
 		local delay
 		if ok then

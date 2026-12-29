@@ -78,10 +78,16 @@ end
 -- Clears every floor and touches the summit. Returns the time of the finish.
 local function climb(s: any, id: number, now: number): number
 	walkIn(s, id, now)
+	local anti = s.config.AntiCheat
 	while s.records[id].current <= 8 do
-		now += 3
+		local need = anti.MinFloorSeconds
+		if type(need) == "table" then
+			need = need[s.config.Tower.TierByFloor[s.records[id].current]]
+		end
+		now += math.max(3, need)
 		State.touchGoal(s, id, s.records[id].current, now)
 	end
+	now += anti.MinSummitSeconds or 0
 	State.touchSummit(s, id, now)
 	return now
 end
@@ -228,7 +234,7 @@ do
 	check(command and command.floor == 1 and not command.ghost, "clear command")
 	check(not State.touchGoal(s, 1, 5, 60), "cannot skip floors")
 	check(not State.touchSummit(s, 1, 60), "summit needs all floors")
-	s.minFloorSeconds = 0
+	s.fast = true
 	for n = 2, 8 do
 		check(State.touchGoal(s, 1, n, 60), `fast mode clears floor {n}`)
 	end
@@ -422,6 +428,200 @@ do
 	State.tick(s, Config.Round.Intermission)
 	climb(s, 1, Config.Round.Intermission)
 	equal(s.finishers, 1, "a full climb with the real Config")
+end
+
+-- 14. Position jumps (teleports), floor times by tier, who took part
+do
+	local custom = table.clone(config)
+	custom.Tower = {
+		Origin = Vector3.new(0, 0.5, 0), Floors = 8, FloorHeight = 40, FloorSize = 48,
+		StartLocal = Vector3.new(-18, 0, -4), GoalLocal = Vector3.new(18, 30, 18),
+		TierByFloor = { 1, 1, 1, 2, 2, 2, 3, 3 },
+	}
+	custom.AntiCheat = {
+		MinFloorSeconds = { 5, 6, 7 }, MinSummitSeconds = 1.5,
+		MaxFlatSpeed = 40, MaxUpSpeed = 40, FlatBurst = 30, UpBurst = 22, StartRadius = 10, MaxStrikes = 3,
+	}
+	-- Where a character's root is, floor-local, on floor n.
+	local function at(x: number, y: number, z: number, n: number?): any
+		return Vector3.new(x, 0.5 + ((n or 1) - 1) * 40 + y, z)
+	end
+	local PAD = at(-18, 3, -4)
+	local GOAL = at(18, 33, 18)
+	-- A player who walked in at second 21 and stands on the start pad.
+	local function entered(): (any, any)
+		local s = active({ 1 }, custom)
+		State.observe(s, 1, 21, PAD, true, false, false)
+		State.observe(s, 1, 21.1, PAD, false, false, false)
+		drain(s)
+		return s, s.records[1]
+	end
+	-- A straight line with a sample every 0.1 s. Returns the time of the last sample.
+	local function walk(s: any, from: any, to: any, seconds: number, start: number): number
+		local steps = math.max(1, math.floor(seconds / 0.1 + 0.5))
+		for i = 1, steps do
+			local a = i / steps
+			local p = Vector3.new(from.X + (to.X - from.X) * a, from.Y + (to.Y - from.Y) * a, from.Z + (to.Z - from.Z) * a)
+			State.observe(s, 1, start + i * 0.1, p, false, false, false)
+		end
+		return start + steps * 0.1
+	end
+
+	do -- ordinary movement
+		local s, r = entered()
+		local t = walk(s, PAD, at(22, 3, -4), 2, 21.1)
+		equal(r.strikes, 0, "walking is no jump")
+		local x = 22
+		for _ = 1, 3 do -- a dash of 18 studs in 0.2 s every 1.5 s
+			t = walk(s, at(x, 3, -4), at(x + 18, 3, -4), 0.2, t)
+			t = walk(s, at(x + 18, 3, -4), at(x + 44, 3, -4), 1.3, t)
+			x += 44
+		end
+		equal(r.strikes, 0, "dashing on cooldown is no jump")
+		for _ = 1, 3 do -- a bouncer: 20 studs up in 0.4 s
+			t = walk(s, at(x, 3, -4), at(x, 23, -4), 0.4, t)
+			t = walk(s, at(x, 23, -4), at(x, 3, -4), 0.5, t)
+		end
+		equal(r.strikes, 0, "bouncing is no jump")
+	end
+
+	do -- a teleport to the goal
+		local s, r = entered()
+		State.observe(s, 1, 21.5, GOAL, false, true, false)
+		equal(r.strikes, 1, "start pad to goal in one sample is a jump")
+		equal(r.current, 1, "and clears nothing")
+		State.observe(s, 1, 26.4, GOAL, false, true, false)
+		equal(r.current, 1, "the floor time started again at the jump")
+		State.observe(s, 1, 26.5, GOAL, false, true, false)
+		equal(r.current, 2, "waiting the whole floor time there still counts")
+		equal(r.strikes, 1, "standing still adds no strike")
+	end
+
+	do -- straight up
+		local s, r = entered()
+		State.observe(s, 1, 26, at(-18, 23, -4), false, false, false)
+		equal(r.strikes, 0, "20 up at once is a bounce")
+		State.observe(s, 1, 31, at(-18, 53, -4), false, false, false)
+		equal(r.strikes, 1, "30 up at once is a jump")
+	end
+
+	do -- start pads
+		local s, r = entered()
+		local t = walk(s, PAD, at(22, 3, 10), 2.2, 21.1)
+		State.observe(s, 1, t + 0.1, PAD, false, false, false)
+		equal(r.strikes, 0, "back to the own start pad never counts (hazard hit)")
+		s.fast = true
+		State.touchGoal(s, 1, 1, t + 1)
+		State.touchGoal(s, 1, 2, t + 1)
+		s.fast = false
+		State.moved(s, 1, t + 1)
+		State.observe(s, 1, t + 2.5, at(10, 3, 10, 3), false, false, false)
+		State.observe(s, 1, t + 2.6, at(-18, 3, -4, 2), false, false, false)
+		equal(r.strikes, 0, "a lower start pad never counts")
+		State.observe(s, 1, t + 4, at(-18, 3, -4, 4), false, false, false)
+		equal(r.strikes, 1, "a higher start pad does")
+	end
+
+	do -- the third jump and every later one is undone
+		local s, r = entered()
+		local far = at(22, 3, 20)
+		State.observe(s, 1, 23, far, false, false, false)
+		State.observe(s, 1, 25, at(-20, 3, 20), false, false, false)
+		equal(r.strikes, 2, "two jumps")
+		check(find(drain(s), "move") == nil, "are let through: they may be lag")
+		State.observe(s, 1, 27, far, false, false, false)
+		local list = drain(s)
+		equal(r.strikes, 3, "third jump")
+		local back = find(list, "move", 1)
+		check(back and back.floor == 1 and find(list, "strike", 1) ~= nil, "is undone, with one note for the log")
+		State.observe(s, 1, 27.1, PAD, false, false, false)
+		State.observe(s, 1, 27.2, far, false, false, false)
+		State.observe(s, 1, 27.3, PAD, false, false, false)
+		equal(r.strikes, 3, "no strike while the server's move settles")
+		State.observe(s, 1, 28.5, PAD, false, false, false)
+		State.observe(s, 1, 30, far, false, false, false)
+		list = drain(s)
+		equal(r.strikes, 4, "fourth jump")
+		check(find(list, "move", 1) ~= nil and find(list, "strike", 1) == nil, "is undone again, without another note")
+	end
+
+	do -- a fall and the move back
+		local s, r = entered()
+		local t = walk(s, PAD, at(22, 3, -4), 2, 21.1)
+		State.observe(s, 1, t + 0.3, at(22, -20, -4), false, false, false)
+		State.observe(s, 1, t + 0.6, at(22, -40, -4), false, false, false)
+		check(find(drain(s), "move", 1) ~= nil, "a fall is moved back")
+		State.observe(s, 1, t + 0.7, PAD, false, false, false)
+		State.observe(s, 1, t + 0.8, at(22, -45, -4), false, false, false)
+		State.observe(s, 1, t + 0.9, PAD, false, false, false)
+		equal(r.strikes, 0, "falling and being moved back is no jump")
+	end
+
+	do -- a respawn
+		local s, r = entered()
+		State.lost(s, 1)
+		State.observe(s, 1, 22, at(-18, 3, -52), false, false, false)
+		equal(r.strikes, 0, "a new character somewhere else is no jump")
+	end
+
+	do -- the goal reached before the floor time is up
+		local s, r = entered()
+		local t = walk(s, PAD, GOAL, 2, 21.1)
+		State.observe(s, 1, t + 0.1, GOAL, false, true, false)
+		equal(r.current, 1, "too early: not cleared yet")
+		State.observe(s, 1, 25.9, at(18, 45, 18), false, false, false)
+		equal(r.current, 1, "still too early above the goal")
+		State.observe(s, 1, 26, at(18, 45, 18), false, false, false)
+		equal(r.current, 2, "counts when the time is up, although the player has climbed on")
+		equal(r.strikes, 0, "without a strike")
+	end
+
+	do -- dropped again before the time is up
+		local s, r = entered()
+		local t = walk(s, PAD, GOAL, 2, 21.1)
+		State.observe(s, 1, t + 0.1, GOAL, false, true, false)
+		State.observe(s, 1, 26, at(18, 5, 18), false, false, false)
+		equal(r.current, 1, "a goal touched early does not count from below")
+	end
+
+	do -- floor times by tier, summit time
+		local s, r = entered()
+		check(not State.touchGoal(s, 1, 1, 25.9) and State.touchGoal(s, 1, 1, 26), "a tier 1 floor takes 5 s")
+		s.fast = true
+		State.touchGoal(s, 1, 2, 26)
+		State.touchGoal(s, 1, 3, 26)
+		s.fast = false
+		check(not State.touchGoal(s, 1, 4, 31.9) and State.touchGoal(s, 1, 4, 32), "a tier 2 floor takes 6 s")
+		s.fast = true
+		State.touchGoal(s, 1, 5, 32)
+		State.touchGoal(s, 1, 6, 32)
+		s.fast = false
+		check(not State.touchGoal(s, 1, 7, 38.9) and State.touchGoal(s, 1, 7, 39), "a tier 3 floor takes 7 s")
+		check(not State.touchGoal(s, 1, 8, 45.9) and State.touchGoal(s, 1, 8, 46), "the last floor too")
+		check(not State.touchSummit(s, 1, 47.4) and State.touchSummit(s, 1, 47.5), "the summit takes 1.5 s more")
+		equal(r.place, 1, "and then the finish counts")
+	end
+
+	do -- bots are test dummies: no floor time
+		local s = active({ 1 }, custom)
+		State.join(s, -1, "bot", 20, 2)
+		for i = 1, 40 do
+			State.tick(s, 20 + i * 0.5)
+		end
+		equal(s.records[-1].floor, 8, "a bot with 2 s per floor is not held back")
+	end
+
+	do -- who took part
+		local s = active({ 1, 2 }, custom)
+		State.observe(s, 1, 21, PAD, true, false, false)
+		State.observe(s, 2, 21, PAD, true, false, false)
+		equal(State.participants(s), 2, "two took part")
+		State.leave(s, 2)
+		equal(#State.rows(s), 1, "someone who left has no row")
+		equal(State.participants(s), 2, "but still counts as an opponent")
+		State.join(s, 2, "p2", 30)
+		equal(#State.rows(s), 2, "and has the row again after coming back, before walking in")
+	end
 end
 
 print(`{passed}/{total} passed`)

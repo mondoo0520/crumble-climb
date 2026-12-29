@@ -95,7 +95,15 @@ Config.Reward = {
 }
 
 Config.AntiCheat = {
-	MinFloorSeconds = 3,
+	MinFloorSeconds = { 5, 6, 7 }, -- by difficulty tier; a goal touched earlier counts once the time is up
+	MinSummitSeconds = 1.5, -- from the last goal to the summit
+	-- Jump check between two position samples. Stops plain teleports; flying at these speeds still passes.
+	MaxFlatSpeed = 40, -- studs per second sideways over time (walking 20, plus a dash of 18 every 1.5 s)
+	MaxUpSpeed = 40, -- studs per second upward over time
+	FlatBurst = 30, -- studs sideways at once (start pad to goal is 42)
+	UpBurst = 22, -- studs upward at once (a bouncer lifts 20, the goal is 30 up)
+	StartRadius = 10, -- landing this close to the start pad of the own floor or a lower one never counts
+	MaxStrikes = 3, -- the first jumps of a round may be lag; from this one on the player is put back
 	HazardHitInterval = 0.5,
 }
 
@@ -317,6 +325,7 @@ Config.Effects = {
 		Burst = 8,
 		MaxOffset = 20, -- studs between the sent position and the sender's character
 		MaxDirection = 1.5, -- directions are unit vectors
+		Margin = 60, -- studs added to MaxDistance on the server: a camera is not where its character is
 	},
 }
 
@@ -353,6 +362,7 @@ Config.Shop = {
 	VipStampBonus = 1.5, -- VIP pass, attendance only
 	PassAttempts = 4, -- tries to ask Roblox about a pass
 	PassRetryDelay = 2, -- seconds, times the number of the try
+	PassSlowRetry = 45, -- seconds between the tries after those, for as long as the player stays
 	ReceiptWait = 240, -- how long a receipt waits for the profile; longer than a load behind a dead lock
 	ReceiptPoll = 0.5,
 	-- Sizes in studs. Colors are red, green, blue: plain numbers, because the Lune tests load this file.
@@ -405,8 +415,130 @@ Config.Ui = {
 }
 
 -- M4: owners in CONTRACT section 13. Each part fills its own table.
-Config.Lobby = {}
-Config.Boards = {}
-Config.Sound = {}
+Config.Lobby = {
+	-- x and z are world studs, y counts up from the deck. A yaw of 0 faces -Z (away from the tower).
+	Deck = { MinX = -60, MaxX = 70, MinZ = -74, MaxZ = -28, Thick = 0.5 }, -- its top is level with the tower origin
+	TowerMargin = 4, -- free studs around the floor 1 plate, at any height
+	Spawn = { X = -18, Z = -52, Size = 12 }, -- where the place's SpawnLocation stands; checked, never moved
+	Path = { X = -18, Width = 15.6, Back = -58, Clear = 7.5 }, -- nothing stands here below the height Clear
+	MaxWalk = 10, -- seconds from the far edge of the spawn to the tower
+	Near = 12, -- the stall, the stamp stand and the display are at most this far from the path
+	Budget = { Instances = 900, Lights = 24 },
+	Places = {
+		Gate = { X = -18, Z = -30.8, Yaw = 0 },
+		Stall = { X = -33, Z = -40, Yaw = -90 },
+		StampStand = { X = -32, Z = -52, Yaw = -90 },
+		Display = { X = -3, Z = -39.5, Yaw = 90 },
+		Finishes = { X = -52, Z = -45.8, Yaw = -90 },
+		Weekly = { X = -52, Z = -62.2, Yaw = -90 },
+		Pedestals = { X = -44, Z = -54, Yaw = -90 },
+	},
+	-- Room the models in ServerStorage.Templates need. Opening: the free way through the middle.
+	Templates = {
+		Gate = { Width = 27, Height = 26, Depth = 5.4, Opening = 15.8 },
+		Stall = { Width = 7.8, Height = 13, Depth = 6.6 },
+		StampStand = { Width = 8, Height = 8, Depth = 8 },
+		BoardFrame = { Width = 16, Height = 17.2, Depth = 3.6 },
+	},
+	Board = { Width = 13.4, Height = 10, Bottom = 3.7 },
+	PedestalHeights = { 3, 2.2, 1.5 }, -- rank 1, 2, 3
+	-- Tops are heights over the deck. Everything past the double jump is out of a double jump's reach from the ground.
+	Practice = {
+		Z = -54,
+		StartX = -7,
+		Step = { Length = 4, Top = 2.75 },
+		First = { Length = 8, Depth = 8, Top = 5.5 },
+		DoubleGap = 11,
+		Second = { Length = 10, Depth = 8, Top = 14 },
+		DashGap = 23,
+		Third = { Length = 14, Depth = 10, Top = 14 },
+		Shaft = { Width = 6, Depth = 7, Wall = 1.5, Lead = 4, Kicks = 3, KickRise = 3.8, Over = 6 },
+		Exit = { Length = 8, Depth = 8 },
+		MaxUse = 0.85, -- share of the max reach a lesson may ask for
+		Seconds = 20, -- longest run for somebody who makes every jump
+	},
+	Prompt = { Distance = 9 },
+	Text = { PixelsPerStud = 40, Font = "rbxasset://fonts/families/BuilderSans.json" },
+	Display = {
+		Range = 40, -- studs from the player
+		Check = 1, -- seconds between looks at the distance
+		Interval = 4.5, -- seconds per cosmetic
+		Plays = 3, -- times its effect is shown in that time
+		Label = { Width = 8, Height = 2.6, Offset = 5.2 }, -- studs
+	},
+	-- Red, green, blue. No red family: red means danger.
+	Colors = {
+		Deck = { 222, 198, 156 },
+		Path = { 250, 238, 214 },
+		Ground = { 128, 188, 146 }, -- the baseplate around the plaza
+		Cream = { 255, 246, 226 },
+		Gold = { 247, 196, 72 },
+		Mint = { 84, 190, 150 },
+		Sky = { 98, 174, 236 },
+		SkyPale = { 186, 218, 240 },
+		Grape = { 148, 124, 214 },
+		Ink = { 60, 48, 84 },
+		Wood = { 178, 134, 84 },
+		Leaf = { 118, 186, 92 },
+		Silver = { 196, 206, 220 },
+		Glow = { 255, 236, 180 },
+	},
+}
+Config.Boards = {
+	Stores = { finishes = "Board_Finishes", weekly = "Board_Weekly_" }, -- the week number follows the second one
+	StudioSuffix = "_Studio", -- play tests with API access on never touch the live boards
+	Stats = { finishes = "완등", weekly = "이번 주 층" }, -- leaderstats
+	UnknownName = "알 수 없음",
+	Top = 10,
+	ReadInterval = 60, -- seconds between two reads of both boards, per server
+	WriteDelay = 1, -- seconds after the end of a round
+	Attempts = 3, -- store calls per read or write
+	RetryDelay = 2, -- doubles after each failure
+	MinBudget = 10, -- requests left for others before a write goes out
+	BudgetWait = 20,
+	NameTries = 3, -- failed lookups before a name stays unknown
+	-- Drawing. Sizes on the board are canvas pixels: the board is always Canvas wide, whatever its size in studs.
+	Canvas = 800,
+	MaxDistance = 250,
+	Head = 0.11, -- share of the height
+	Margin = 8,
+	RowGap = 2,
+	TextShare = 0.9, -- text size as a share of the row height: the board is read from 40 studs away
+	Pedestal = {
+		Width = 4.3, -- studs; the pedestals stand 4.4 apart
+		Height = 1.1,
+		Offset = 5, -- label center above the top of the pedestal
+		MaxDistance = 100,
+		FxInterval = 4, -- seconds between two effects
+		FxDistance = 80, -- studs from the local player
+		FxLift = 0.3, -- above the top of the pedestal
+	},
+}
+Config.Sound = {
+	Voices = 2, -- players per sound: how often it may overlap itself; then the oldest starts over
+	VoicesFor = { ui_click = 3 } :: { [string]: number },
+	BellHold = 0.6, -- seconds after a finish bell in which another one is dropped
+	Fade = 1.2, -- seconds between plaza and round music
+	VolumeFade = 0.2, -- the same for a changed volume
+	SyncWait = 6, -- music waits this long for the saved volume
+	LoadWait = 20, -- seconds after which a sound that is not there gets its one warning
+	RetryLoad = 30, -- before a missing sound is asked for again
+	-- Abilities of other players, heard in 3D. Silent at Config.Effects.MaxDistance.
+	Others = { Voices = 8, Volume = 0.5, Near = 12, Half = 50 }, -- Near: full volume up to here; Half: half of it here
+	-- Silence at the head of the files (measured 2026-12-30), skipped so the sound meets the event. In file seconds.
+	Start = {
+		double_jump = 0.12,
+		dash = 0.03,
+		wall_kick = 0.18,
+		round_start = 0.1,
+		floor_clear = 0.1,
+		warn = 0.6,
+		speedup = 0.48,
+		collapse = 0.42,
+		level_up = 0.1,
+		bell_door_bell = 0.26,
+		buy = 0.12,
+	} :: { [string]: number },
+}
 
 return Config

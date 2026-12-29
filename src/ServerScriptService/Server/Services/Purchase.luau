@@ -85,9 +85,12 @@ local function setOwned(player: Player, passKey: string, owned: boolean)
 	Purchase.Changed:Fire(player, passKey, owned)
 end
 
--- Asks Roblox, with a few tries. Yields. Without an answer the pass stays "not checked".
+-- Asks Roblox: a few quick tries, then slow ones for as long as the player stays, so that an owner does
+-- not lose the perk for a whole visit. Yields. Until an answer comes the pass counts as not owned.
 local function check(player: Player, row: Products.Product)
-	for attempt = 1, Config.Shop.PassAttempts do
+	local attempt = 0
+	while player.Parent and passesOf(player)[row.key] == nil do
+		attempt += 1
 		local ok, owned = pcall(function()
 			return MarketplaceService:UserOwnsGamePassAsync(player.UserId, row.id)
 		end)
@@ -100,8 +103,14 @@ local function check(player: Player, row: Products.Product)
 			end
 			return
 		end
-		warn(`[Purchase] pass check {row.key} failed: {owned}`)
-		task.wait(Config.Shop.PassRetryDelay * attempt)
+		if attempt <= Config.Shop.PassAttempts then
+			warn(`[Purchase] pass check {row.key} failed: {owned}`)
+		end
+		task.wait(
+			if attempt < Config.Shop.PassAttempts
+				then Config.Shop.PassRetryDelay * attempt
+				else Config.Shop.PassSlowRetry
+		)
 	end
 end
 
