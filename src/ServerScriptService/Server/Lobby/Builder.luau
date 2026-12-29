@@ -124,10 +124,73 @@ local function fromTemplate(item: Layout.Item, specs: { Pieces.Spec }, templates
 	return copy
 end
 
+local function findCopy(copy: Pieces.Copy, templates: Instance): Model?
+	local source = templates:FindFirstChild(copy.template) or (copy.spare and templates:FindFirstChild(copy.spare))
+	return if source and source:IsA("Model") then source else nil
+end
+
+-- Painted template copies over the invisible solid parts of the piece, or nil when a template or its socket is missing.
+local function fromCopies(item: Layout.Item, specs: { Pieces.Spec }, templates: Instance?): Model?
+	local plan = Pieces.Copies[item.kind]
+	if not plan or not templates then
+		return nil
+	end
+	local model = Instance.new("Model")
+	for _, copy in plan(item.variant) do
+		local source = findCopy(copy, templates)
+		if not source then
+			model:Destroy()
+			return nil
+		end
+		local pivot, base = source:GetPivot(), item.cframe * CFrame.new(copy.at)
+		local stretch = Vector3.new(1, if copy.height then copy.height / source:GetExtentsSize().Y else 1, 1)
+		for _, child in source:GetDescendants() do
+			if not child:IsA("BasePart") or child.Transparency >= 1 then
+				continue
+			end
+			local part = child:Clone()
+			part:ClearAllChildren()
+			local offset = pivot:ToObjectSpace(child.CFrame)
+			part.Size = child.Size * stretch
+			part.CFrame = base * CFrame.new(offset.Position * stretch) * offset.Rotation
+			part.Anchored = true
+			part.CanCollide = false
+			part.CanQuery = false
+			part.CanTouch = false
+			part.CastShadow = true
+			if part:IsA("MeshPart") then
+				part.TextureID = "" -- a texture would cover the color
+			end
+			local paint = copy.paint[child.Name] or copy.paint.Any
+			part.Color = Builder.color(paint.color)
+			part.Material = if paint.material then (Enum.Material :: any)[paint.material] else Enum.Material.SmoothPlastic
+			part.Parent = model
+		end
+	end
+	for _, spec in specs do
+		if spec.socket then
+			local part = model:FindFirstChild(spec.socket)
+			if not part or not part:IsA("BasePart") then
+				warn(`[Lobby] the template for {item.name} has no part {spec.socket}, using the stand-in`)
+				model:Destroy()
+				return nil
+			end
+			equip(part, spec, item.cframe.LookVector)
+		end
+		if spec.keep then
+			local part = make(spec, item.cframe)
+			part.Transparency = 1
+			part.CastShadow = false
+			part.Parent = model
+		end
+	end
+	return model
+end
+
 -- The model's attribute Source tells which way it was built: "template" or "parts".
 function Builder.piece(item: Layout.Item, templates: Instance?): Model
 	local specs: { Pieces.Spec } = (Pieces :: any)[item.kind](item.variant)
-	local model = fromTemplate(item, specs, templates)
+	local model = fromTemplate(item, specs, templates) or fromCopies(item, specs, templates)
 	if model then
 		model:SetAttribute("Source", "template")
 	else
@@ -145,7 +208,22 @@ end
 function Builder.build(parent: Instance, templates: Instance?): Model
 	local plaza = Instance.new("Model")
 	plaza.Name = "Plaza"
-	for _, item in Layout.items() do
+	local items = Layout.items()
+	for _, extra in Pieces.extras() do
+		if templates and findCopy(Pieces.Copies[extra.kind](extra.variant)[1], templates) then
+			table.insert(items, extra)
+		end
+	end
+	local missing: { string } = {}
+	for _, name in { "Lamp", "Tree", "Fence", "Pedestal", "Balloons" } do
+		if not templates or not templates:FindFirstChild(name) then
+			table.insert(missing, name)
+		end
+	end
+	if #missing > 0 then
+		warn(`[Lobby] no template {table.concat(missing, ", ")}, using plain parts`)
+	end
+	for _, item in items do
 		local ok, result = pcall(Builder.piece, item, templates)
 		if ok then
 			result.Parent = plaza

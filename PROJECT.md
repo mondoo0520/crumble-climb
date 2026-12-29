@@ -12,6 +12,7 @@
 | 조사 메모 | `research.md`(시장), `docs/research/movement.md`, `docs/research/server-authority.md` |
 | 스크립트 사본 | `src/` (인스턴스 경로대로) |
 | 로컬 테스트 | `tools/` (Lune으로 순수 로직을 돌린다) |
+| 테스트 계획 | `docs/TESTPLAN.md` (개발 중에 미룬 확인. 계획한 마일스톤을 다 만든 뒤 한 번에 한다. 개발 중에는 문법 검사와 스크린샷만 한다) |
 | GitHub 저장소 | `mondoo0520/crumble-climb` (공개) |
 | 수치 | `ReplicatedStorage.Shared.Config` |
 | 테스트 훅 | `ServerStorage.WT_Debug:Invoke(op, a, b)` (플레이 중 서버에서). op 목록은 계약서 7절 |
@@ -52,6 +53,8 @@
 | 2026-12-29 | HUD 버튼 | https://www.youtube.com/watch?v=HkvjUvlKub4 | Obby but you shrink: 왼쪽 2x2 아이콘 버튼. 글자가 없어 뜻을 알기 어렵다. 창은 열리지 않았다 |
 | 2026-12-29 | 광장, 순위판 | https://flood-escape-2.fandom.com/wiki/Leaderboard (글, 영상 아님) | Flood Escape 2: 이름·XP·순위 20줄 판과 상위권 단상이 있었고 판은 나중에 없앴다. 검색 요약으로만 확인 |
 | 2026-12-29 | 광장, 소리 | https://devforum.roblox.com (오비 피드백 글 검색 요약, 영상 아님) | 광장에 순위판·상점이 먼저 보이면 헷갈린다, 판 중 음악이 크다, 구매 팝업은 띄우지 말라는 의견 |
+| 2026-12-30 | 외형 (M5) | https://bloxodes.com/wiki/tower-of-hell/sections , https://tower-of-hell.fandom.com/wiki/Twister (검색 요약, 영상 아님) | Tower of Hell: 구간마다 이름·색·정체가 따로 있고, 큰 회전 구조물 하나가 그 구간의 얼굴이 된다. 우리도 구간마다 큰 대표 소품 하나와 발판 껍데기 하나를 준다 |
+| 2026-12-30 | 외형 (M5) | https://devforum.roblox.com/t/i-wonder-how-to-make-a-high-quality-themed-obby/812049 , https://www.creation.dev/blog/roblox-obby-design-guide (검색 요약, 영상 아님) | 허공의 민짜 발판 대신 주제에 맞는 물건(연필, 책)으로 발판을 만든다, 체크포인트는 눈에 띄게 다르게 한다는 조언. 발판을 과자·블록·쿠션 같은 장난감 모양으로, 시작·도착 발판은 따로 모양을 줬다 |
 | 2026-12-29 | 라운드, 소리 | https://www.roblox.com/games/1962086868/Tower-of-Hell (검색 요약, 영상 아님) | Tower of Hell: 누가 완등하면 남은 시간이 빨리 흐른다. 광장 배치와 소리 설명은 찾지 못했다 |
 
 ## 에셋
@@ -69,6 +72,24 @@
 | `BoardFrame` 순위판 틀 | 16 × 17.2 × 3.6 | 121548394680592 | 117284458393532 | `Face` 파트(13.4 × 10)가 순위판 면 |
 | `StampStand` 도장대 | 8 × 8 × 7.2 | 78193243894641 | 129077038164504 | 두 번째로 뽑은 것 |
 | (안 씀) 도장대 첫 시도 | - | 84490816841074 | - | 옆으로 누운 모양이라 버렸다. 계정에는 남아 있다 |
+
+### Blender로 만든 모델 (2026-12-30, M5)
+
+리드가 Blender로 직접 만들었다. 작업 파일은 `art/blender/crumble_props.blend`, 내보낸 파일은 `art/blender/export/crumble_props_v1.glb` (둘 다 저장소에 올리지 않는다). 메시 37개, 삼각형 합 11,972개, 가장 큰 것이 1,524개 (한도 20,000). 재질과 텍스처는 없고 색은 게임이 테마 색으로 칠한다.
+
+업로드: 아직 안 했다. 한 파일을 한 번만 올린다. 올리면 모델 에셋 1개와 메시 37개가 사용자 계정에 남는다. 에셋 ID는 올린 뒤 여기에 적는다.
+
+크기는 가로×높이×깊이(스터드), 괄호 안은 삼각형 수.
+
+| 묶음 | 개수 | 이름과 크기 |
+|---|---|---|
+| 발판 껍데기 (복제해 발판 크기로 늘인다) | 8 | `Skin_Brick` 8×1.5×8 (188), `Skin_Cake` 8×1.5×8 (296), `Skin_Cloud` 8×1.5×8 (492), `Skin_Cookie` 8×1.5×8 (380), `Skin_Cushion` 8×1.5×8 (236), `Skin_Drum` 8×1.5×8 (292), `Skin_Plank` 8×1.5×8 (176), `Skin_Stone` 8×1.5×8 (44) |
+| 고정 발판·위험물 껍데기, 기둥 | 5 | `Hazard_Spikes` 4×4×4 (188), `Pad_Goal` 12×1×12 (380), `Pad_Start` 10×0.4×10 (76), `Pad_Step` 4×5×4 (232), `Post` 2×10×2 (232) |
+| 정상과 골 | 3 | `Belfry` 22.5×21.75×5.2 (564), `Bell` 7×8.3×7 (584), `GoalFlag` 2.923×8.44×0.68 (172) |
+| 구간 대표 소품 | 9 | `Prop_Blocks` 3.6×6.72×2.3 (204), `Prop_Bricks` 3.9×7.11×4 (792), `Prop_Dice` 5.45×6.469×4.56 (1524), `Prop_Door` 5.3×7.7×2.661 (452), `Prop_Emitter` 3.851×7.254×4.287 (252), `Prop_Gear` 6.1×7.332×1.6 (352), `Prop_Hourglass` 3.9×7×4 (268), `Prop_Rocket` 4.97×7.7×4.304 (194), `Prop_Spring` 4.095×6.8×4.2 (564) |
+| 광장 소품 | 12 | `Balloons_Balloon1` 2.5×3.25×2.5 (178), `Balloons_Balloon2` 2.6×3.37×2.6 (178), `Balloons_Balloon3` 2.4×3.13×2.4 (178), `Balloons_Strings` 3.213×6.844×1.4 (64), `Fence` 8×4.5×1.36 (174), `Lamp_Bulb` 2×1.9×2 (168), `Lamp_Post` 3.031×9.6×3.5 (392), `Pedestal` 4.2×3×4.2 (284), `Tree2_Crown` 6.848×7.95×7.2 (102), `Tree2_Trunk` 2.6×2.6×2.6 (56), `Tree_Crown` 7.6×6.6×7 (1008), `Tree_Trunk` 3×4.2×3 (56) |
+
+이름과 쓰임의 약속은 `docs/CONTRACT.md` 14절. 구간마다 어떤 껍데기와 소품을 쓰는지는 `Server.Tower.Looks`에 있다.
 
 ### 소리 (Creator Store 무료 오디오)
 
@@ -119,4 +140,4 @@
 | M2 구간·장애물·효과·테마 | 리드 확인 끝. 사용자 플레이 판단 대기 | 17 (2026-12-29) | `docs/reports/M2.md` |
 | M3 성장·저장·UI | 리드 확인 끝. 실제 저장은 사용자가 API 접근을 켠 뒤 확인 | 26 (2026-12-29) | `docs/reports/M3.md` |
 | M4 광장·순위·소리·마감 | 리드 확인 끝. 소리는 사용자가 들어 봐야 한다 | 35 (2026-12-30) | `docs/reports/M4.md` |
-| M5 외형 (윤곽 다양화) | 시작 전. 목록은 `PLAN.md` 6.4 | - | - |
+| M5 외형 (윤곽 다양화) | 만드는 중, 테스트 전. 코드는 들어갔고 문법 검사만 했다. 모델 37개는 내보내기까지 했고 업로드는 사용자가 Studio에 업로드 폴더를 등록해야 한다 | - | - |

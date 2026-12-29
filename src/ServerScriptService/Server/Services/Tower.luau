@@ -12,6 +12,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local TowerGeometry = require(ReplicatedStorage.Shared.TowerGeometry)
 local Modules = script.Parent.Parent.Tower
 local Builder = require(Modules.Builder)
+local Looks = require(Modules.Looks)
 local Planner = require(Modules.Planner)
 local SectionList = require(Modules.SectionList)
 local Validator = require(Modules.Validator)
@@ -19,6 +20,8 @@ local Validator = require(Modules.Validator)
 local FLOORS = Config.Tower.Floors
 local SUMMIT = FLOORS + 1
 local SEED_STEP = 7919 -- moves a rejected floor to another seed
+-- What the collapse warning repaints on a floor.
+local WARNED = { Plate = true, Rim = true, Post = true, Prop = true, PropShelf = true } :: { [string]: boolean }
 
 local Tower = {}
 
@@ -176,14 +179,18 @@ function Tower.build(seed: number)
 	Builder.gate(model, origins[1], themeFor(1))
 	model.Parent = Workspace
 
+	local wear: Looks.Look? = nil -- of the floor below
 	for n, entry in planFor(seed) do
 		local layout, sectionId, attempts = layoutFor(entry)
+		local look = Looks.after(wear, sectionId)
+		wear = look
 		local theme = themeFor(n)
 		local floor = Instance.new("Model")
 		floor.Name = `Floor{n}`
 		Builder.fixed(floor, origins[n], theme, n > 1)
 		if layout then
-			Builder.build(layout, floor, origins[n], theme)
+			Builder.build(layout, floor, origins[n], theme, look)
+			Builder.props(layout, floor, origins[n], theme, look, n == 1)
 		else
 			warn(`[Tower] floor {n} has no valid layout (seed {seed})`)
 		end
@@ -230,7 +237,7 @@ function Tower.setWarn(n: number)
 	floor:SetAttribute("State", "Warn")
 	local look = themeFor(n).warn
 	for _, part in floor:GetChildren() do
-		if part:IsA("BasePart") and (part.Name == "Plate" or part.Name == "Rim" or part.Name == "Post") then
+		if part:IsA("BasePart") and WARNED[part.Name] then
 			Builder.paint(part, look)
 		end
 	end

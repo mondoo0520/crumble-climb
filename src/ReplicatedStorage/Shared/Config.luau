@@ -439,7 +439,13 @@ Config.Lobby = {
 		Stall = { Width = 7.8, Height = 13, Depth = 6.6 },
 		StampStand = { Width = 8, Height = 8, Depth = 8 },
 		BoardFrame = { Width = 16, Height = 17.2, Depth = 3.6 },
+		Lamp = { Width = 2.4, Height = 9.5, Depth = 2.4 },
+		Tree = { Width = 6, Height = 10, Depth = 6 },
+		Fence = { Width = 8, Height = 5, Depth = 1.4 }, -- one of 16, side by side along the back edge
+		Balloons = { Width = 5, Height = 9.5, Depth = 5 },
 	},
+	-- x, z, yaw. Only built when there is a template; out of the views from the spawn to the stall, stamp stand, display and boards.
+	Balloons = { { -38, -31, 0 }, { 20, -32, 50 }, { 44.5, -36, 100 }, { 66, -57, 180 }, { 34, -68, 200 }, { -4, -68, 250 } },
 	Board = { Width = 13.4, Height = 10, Bottom = 3.7 },
 	PedestalHeights = { 3, 2.2, 1.5 }, -- rank 1, 2, 3
 	-- Tops are heights over the deck. Everything past the double jump is out of a double jump's reach from the ground.
@@ -539,6 +545,21 @@ Config.Sound = {
 		bell_door_bell = 0.26,
 		buy = 0.12,
 	} :: { [string]: number },
+}
+
+-- M5: looks only (CONTRACT section 14). Nothing here changes what players stand on or bump into.
+Config.Looks = {
+	MixCount = 3, -- skins on a floor with a mixed section
+	Prop = {
+		Along = { -14, 14, -7, 7, 0 }, -- tried places along an outer side, from its middle
+		Clear = 10, -- platforms whose underside is below this height count as next to a prop
+		Camera = 12.5, -- the camera stands this far behind a character on the start pad
+		Gap = 0.2, -- between the rim and the prop
+		Shelf = { Share = 0.7, Thick = 1 }, -- bracket under a prop, as a share of the prop's footprint
+	},
+	Flag = { Out = 0.9, Drop = 1, Along = -1 }, -- foot of the goal flag: past the platform's outer edge, level with its underside
+	BellTop = 16, -- the bell hangs from this height: the underside of the beam
+	SpikesMinThickness = 1, -- thinner box hazards (laser beams) keep their plain shape
 }
 
 return Config

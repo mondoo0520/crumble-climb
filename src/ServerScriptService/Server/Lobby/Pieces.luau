@@ -21,11 +21,21 @@ export type Spec = {
 	wallId: number?, -- can be kicked off
 	tag: string?,
 	socket: string?, -- the template's part that takes over tag, attributes, prompt and light
+	keep: boolean?, -- stays behind the template, invisible: its collision, tag and attributes
 	attributes: { [string]: any }?,
 	facing: string?, -- this attribute gets the world direction of the front
 	light: { range: number, brightness: number }?,
 	prompt: { open: string, object: string, action: string }?,
 	text: { words: string, color: string }?, -- on the front face
+}
+-- One copy of a single template in a piece, see Pieces.Copies.
+export type Paint = { color: string, material: string? }
+export type Copy = {
+	template: string,
+	spare: string?, -- used when there is no such template
+	at: Vector3, -- bottom center
+	height: number?, -- stretched to it
+	paint: { [string]: Paint }, -- by part name; Any is for the rest
 }
 
 local v3 = Vector3.new
@@ -125,15 +135,21 @@ function Pieces.Ground(): { Spec }
 	return s.list
 end
 
+local FENCE_COUNT = 16
+local function fenceSpot(i: number): (number, string)
+	return lobby.Deck.MinX + 4 + (i - 1) * 8, pick(TOYS, i)
+end
+
 -- Crayons standing along the back edge.
 function Pieces.Fence(): { Spec }
 	local s = sheet()
 	local deck = lobby.Deck
-	for i = 1, 16 do
-		local x = deck.MinX + 4 + (i - 1) * 8
+	for i = 1, FENCE_COUNT do
+		local x, color = fenceSpot(i)
 		local tall = 3.4 + (i * 7 % 5) * 0.35
-		local color = pick(TOYS, i)
-		s.cyl(v3(x, tall / 2, deck.MinZ + 1.8), 1.2, tall, color).solid = true
+		local crayon = s.cyl(v3(x, tall / 2, deck.MinZ + 1.8), 1.2, tall, color)
+		crayon.solid = true
+		crayon.keep = true
 		s.cyl(v3(x, tall * 0.72, deck.MinZ + 1.8), 1.26, 0.5, "Cream")
 		s.cyl(v3(x, tall + 0.25, deck.MinZ + 1.8), 0.8, 0.5, color)
 		s.ball(v3(x, tall + 0.55, deck.MinZ + 1.8), 0.6, color)
@@ -301,22 +317,25 @@ function Pieces.Board(variant: number?): { Spec }
 end
 
 -- Rank 1 in the middle, 2 and 3 beside it.
+local RANKS = { { x = 0, color = "Gold" }, { x = -4.4, color = "Silver" }, { x = 4.4, color = "Wood" } }
+
 function Pieces.Pedestals(): { Spec }
 	local s = sheet()
-	local colors = { "Gold", "Silver", "Wood" }
-	for rank, x in { 0, -4.4, 4.4 } do
+	for rank, row in RANKS do
+		local x = row.x
 		local height = lobby.PedestalHeights[rank]
 		local block = s.box(v3(x, height / 2, 0), v3(3.4, height, 3.4), "Cream")
 		block.name = "Pedestal"
 		block.solid = true
+		block.keep = true
 		block.tag = "WT_Pedestal"
 		block.attributes = { Rank = rank }
 		for _, dx in { -1.7, 1.7 } do
 			for _, dz in { -1.7, 1.7 } do
-				s.cyl(v3(x + dx, height / 2, dz), 0.6, height, colors[rank])
+				s.cyl(v3(x + dx, height / 2, dz), 0.6, height, row.color)
 			end
 		end
-		s.cyl(v3(x, height, 0), 2.8, 0.1, colors[rank])
+		s.cyl(v3(x, height, 0), 2.8, 0.1, row.color)
 	end
 	return s.list
 end
@@ -412,10 +431,13 @@ end
 
 function Pieces.Lamp(): { Spec }
 	local s = sheet()
-	s.cyl(v3(0, 0.3, 0), 1.8, 0.6, "Grape").solid = true
-	s.cyl(v3(0, 3.7, 0), 0.4, 6.4, "Cream").solid = true
+	for _, spec in { s.cyl(v3(0, 0.3, 0), 1.8, 0.6, "Grape"), s.cyl(v3(0, 3.7, 0), 0.4, 6.4, "Cream") } do
+		spec.solid = true
+		spec.keep = true
+	end
 	s.cyl(v3(0, 6.9, 0), 1.2, 0.3, "Grape")
 	local bulb = s.ball(v3(0, 7.8, 0), 1.7, "Glow")
+	bulb.socket = "Bulb"
 	bulb.material = "Neon"
 	bulb.light = { range = 20, brightness = 0.9 }
 	return s.list
@@ -424,7 +446,9 @@ end
 function Pieces.Tree(variant: number?): { Spec }
 	local s = sheet()
 	local round = variant == 1
-	s.cyl(v3(0, 1.6, 0), 1.1, 3.2, "Wood").solid = true
+	local trunk = s.cyl(v3(0, 1.6, 0), 1.1, 3.2, "Wood")
+	trunk.solid = true
+	trunk.keep = true
 	if round then
 		s.ball(v3(0, 5, 0), 4.6, "Leaf")
 		s.ball(v3(1.3, 6.8, 0.4), 3, "Mint")
@@ -457,6 +481,68 @@ function Pieces.Letters(): { Spec }
 		block.text = { words = ({ "가", "나", "다" })[i], color = "Cream" }
 	end
 	return s.list
+end
+
+-- Exists only as a template.
+function Pieces.Balloons(): { Spec }
+	return {}
+end
+
+---- Templates of the small pieces ----
+
+-- By kind: the template copies that replace the visible parts of a piece.
+Pieces.Copies = {
+	Lamp = function(): { Copy }
+		return { { template = "Lamp", at = v3(0, 0, 0), paint = { Any = { color = "Cream" }, Bulb = { color = "Glow", material = "Neon" } } } }
+	end,
+	Tree = function(variant: number?): { Copy }
+		local round = variant == 1
+		return {
+			{
+				template = if round then "Tree" else "Tree2",
+				spare = "Tree",
+				at = v3(0, 0, 0),
+				paint = { Any = { color = if round then "Leaf" else "Mint" }, Trunk = { color = "Wood" } },
+			},
+		}
+	end,
+	Fence = function(): { Copy }
+		local copies: { Copy } = {}
+		for i = 1, FENCE_COUNT do
+			local x, color = fenceSpot(i)
+			table.insert(copies, { template = "Fence", at = v3(x, 0, lobby.Deck.MinZ + 1.8), paint = { Any = { color = color } } })
+		end
+		return copies
+	end,
+	Pedestals = function(): { Copy }
+		local copies: { Copy } = {}
+		for rank, row in RANKS do
+			table.insert(copies, {
+				template = "Pedestal",
+				at = v3(row.x, 0, 0),
+				height = lobby.PedestalHeights[rank],
+				paint = { Any = { color = row.color } },
+			})
+		end
+		return copies
+	end,
+	Balloons = function(variant: number?): { Copy }
+		local i = variant or 1
+		local paint: { [string]: Paint } = { Any = { color = "Cream" } } -- the strings
+		for n = 1, 3 do
+			paint[`Balloon{n}`] = { color = pick(TOYS, i + n) }
+		end
+		return { { template = "Balloons", at = v3(0, 0, 0), paint = paint } }
+	end,
+} :: { [string]: (variant: number?) -> { Copy } }
+
+-- Pieces the plan does not have: they are only built from a template.
+function Pieces.extras(): { Layout.Item }
+	local items: { Layout.Item } = {}
+	for i, row in lobby.Balloons do
+		table.insert(items, { name = `Balloons{i}`, kind = "Balloons", cframe = Layout.at(row[1], row[2], row[3]), variant = i })
+	end
+	return items
 end
 
 return Pieces

@@ -585,6 +585,27 @@ Shop.debug.equip(player, id: string): (boolean, string)
 - 게임패스 소유 확인은 빠른 시도(`PassAttempts`) 뒤에도 `PassSlowRetry`(45초) 간격으로 그 플레이어가 있는 동안 계속한다.
 - 남의 이동기 효과는 `Config.Effects.MaxDistance + Relay.Margin`보다 먼 플레이어에게는 서버가 보내지 않는다.
 
+## 14. M5 외형 약속 (2026-12-30)
+
+목표는 윤곽을 다양하게 하는 것이고 게임플레이는 그대로 둔다. 구간 배치(`Validator.Layout`의 요소), 발판 크기, 충돌 모양은 바꾸지 않는다. 탑 인스턴스 1,600개, 광장 900개 예산도 그대로다.
+
+모델은 리드가 Blender로 만들어 한 파일로 올리고 `ServerStorage.Templates` 아래에 넣는다. 코드는 템플릿이 있으면 쓰고 없으면 지금의 파트로 짓는다 (경고 한 번).
+
+| 자리 | 이름 | 약속 |
+|---|---|---|
+| `Templates.Tower` (Folder) | `Skin_Plank`, `Skin_Cookie`, `Skin_Cushion`, `Skin_Stone`, `Skin_Brick`, `Skin_Cake`, `Skin_Cloud`, `Skin_Drum` | 발판 껍데기. `MeshPart` 하나, `CollisionFidelity = Box`. 모양이 경계 상자 안에 다 들어 있고 윗면이 평평하다. 짓는 코드는 복제해서 `Size`를 요소 크기로 맞춘다. 그러면 충돌 상자가 지금의 `Part`와 같다. 색과 재질은 테마가 칠한다 |
+| 같은 곳 | `Hazard_Spikes` | 상자 위험물의 껍데기. 약속은 발판 껍데기와 같다 |
+| 같은 곳 | `Pad_Start`, `Pad_Goal`, `Pad_Step` | 시작 발판(10 × 0.4 × 10), 도착 발판(12 × 1 × 12), 오름 기둥(4 × 5 × 4)의 껍데기. 약속은 발판 껍데기와 같다 |
+| 같은 곳 | `Post` | 층 모서리 기둥 한 토막 (2.4 × 10 × 2.4). 세로로 이어 붙인다 |
+| 같은 곳 | `Belfry`, `Bell`, `GoalFlag` | 정상의 종탑과 종, 골 깃발. 충돌 없음. 기준점은 바닥 가운데 |
+| 같은 곳 | `Prop_Spring`, `Prop_Bricks`, `Prop_Door`, `Prop_Emitter`, `Prop_Gear`, `Prop_Rocket`, `Prop_Blocks`, `Prop_Hourglass`, `Prop_Dice` | 구간 대표 소품. 충돌 없음, 닿기와 질의도 없음. 기준점은 바닥 가운데, 앞은 -Z. 만든 크기 그대로 쓴다 (높이 6~9) |
+| `Templates` | `Lamp`, `Tree`, `Tree2`, `Fence`, `Pedestal`, `Balloons` | 광장 소품. M4 템플릿과 같은 약속 (모델, 기준점은 바닥 가운데, 앞은 -Z). `Lamp`는 `Post`와 `Bulb`(네온, 조명이 붙는다), `Tree`·`Tree2`는 `Trunk`와 `Crown`, `Balloons`는 `Balloon1`~`3`과 `Strings`, `Fence`(8 스터드 한 칸)와 `Pedestal`(4.2 × 3 × 4.2, 높이는 순위에 맞춰 줄인다)은 메시 하나 |
+
+- 구간마다 껍데기 하나와 대표 소품 하나를 정한다 (`Server.Tower`의 순수 표). 이웃한 두 층이 같은 껍데기를 쓰지 않게 한다.
+- 대표 소품은 길을 가리지 않는 자리(층 바깥 테두리 쪽)에 두고, 밖에서 봐도 그 층이 무슨 구간인지 윤곽으로 읽히게 한다.
+- 원기둥과 공 모양 요소, 벽, 튕김 발판은 지금의 파트를 그대로 쓴다.
+- 껍데기를 쓴 발판도 지금과 같은 이름, 태그, 속성을 갖는다. 무너짐 예고 색, 사라지는 발판, 움직이는 발판, 무너질 때 떨어지는 동작이 그대로 돌아야 한다.
+
 ## 9. 결정 기록
 
 근거는 `docs/research/movement.md`와 `docs/research/server-authority.md`에 있다. 2026-12-29에 리드가 정했다.
