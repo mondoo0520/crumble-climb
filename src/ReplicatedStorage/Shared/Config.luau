@@ -74,7 +74,7 @@ Config.Round = {
 	FinishSpeedup = 0.9,
 	MinInterval = 22,
 	CollapseEnabled = true,
-	FallMargin = 8, -- studs below the floor plate that count as a fall
+	FallMargin = 12, -- root this far below the current floor plate counts as a fall (standing on the goal platform below is about 7)
 	FallCheckInterval = 0.2,
 }
 

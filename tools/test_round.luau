@@ -1,0 +1,430 @@
+--!strict
+-- Tests for the pure round logic. Run from the project folder: lune run tools/test_round.luau
+
+local process = require("@lune/process")
+local harness = require("./harness")
+
+local Vector3 = harness.Vector3
+local Config = harness.load("ReplicatedStorage/Shared/Config")
+local RewardMath = harness.load("ServerScriptService/Server/Round/RewardMath")
+local Schedule = harness.load("ServerScriptService/Server/Round/Schedule")
+local State = harness.load("ServerScriptService/Server/Round/State")
+
+-- Fixed numbers, so tuning Config does not break the tests.
+local config = {
+	Tower = { Origin = Vector3.new(0, 0.5, 0), Floors = 8, FloorHeight = 40, FloorSize = 48 },
+	Round = {
+		Intermission = 20, Ending = 6, MinPlayers = 1,
+		FirstCollapse = 70, CollapseInterval = 38, CollapseWarn = 10,
+		FinishSpeedup = 0.9, MinInterval = 22, CollapseEnabled = true,
+		FallMargin = 8, FallCheckInterval = 0.2,
+	},
+	Reward = { FloorBase = 10, FloorStep = 2, Finish = 100, Place = { 50, 30, 20 }, GhostFactor = 0.5 },
+	AntiCheat = { MinFloorSeconds = 3 },
+}
+
+local passed, total = 0, 0
+local function check(ok: boolean, name: string)
+	total += 1
+	if ok then
+		passed += 1
+	else
+		print("FAIL " .. name)
+	end
+end
+local function equal(value: any, expected: any, name: string)
+	local same = value == expected
+	if type(value) == "number" and type(expected) == "number" then
+		same = math.abs(value - expected) < 1e-6
+	end
+	check(same, `{name}: got {value}, expected {expected}`)
+end
+
+-- Takes the queued commands and counts them by kind.
+local function drain(s: any): ({ any }, { [string]: number })
+	local list = s.commands
+	s.commands = {}
+	local counts = {}
+	for _, command in list do
+		counts[command.kind] = (counts[command.kind] or 0) + 1
+	end
+	return list, counts
+end
+local function find(list: { any }, kind: string, id: number?): any
+	for _, command in list do
+		if command.kind == kind and (id == nil or command.id == id) then
+			return command
+		end
+	end
+	return nil
+end
+local function active(ids: { number }, custom: any?): any
+	local s = State.new(custom or config, 0)
+	for _, id in ids do
+		State.join(s, id, "p" .. id, 0)
+	end
+	s.ready = true
+	State.tick(s, 20)
+	drain(s)
+	return s
+end
+local PLAZA = Vector3.new(-18, 3.5, -52)
+local function on(floor: number): any
+	return Vector3.new(0, 0.5 + (floor - 1) * 40 + 3, 0)
+end
+local function walkIn(s: any, id: number, now: number)
+	State.observe(s, id, now, on(1), true, false, false)
+end
+-- Clears every floor and touches the summit. Returns the time of the finish.
+local function climb(s: any, id: number, now: number): number
+	walkIn(s, id, now)
+	while s.records[id].current <= 8 do
+		now += 3
+		State.touchGoal(s, id, s.records[id].current, now)
+	end
+	State.touchSummit(s, id, now)
+	return now
+end
+
+-- 1. Schedule without speed-up
+do
+	local s = Schedule.new(config.Round, 8, 100)
+	equal(Schedule.endsAt(s), 100 + 70 + 38 * 7, "planned end is 336 s")
+	equal((Schedule.step(s, 159.9)), nil, "no event before the warning")
+	local event, floor = Schedule.step(s, 160)
+	check(event == "warn" and floor == 1, "warning 10 s ahead")
+	equal(Schedule.warnFloor(s), 1, "warn floor")
+	equal((Schedule.step(s, 169.9)), nil, "warned once")
+	event, floor = Schedule.step(s, 170)
+	check(event == "collapse" and floor == 1, "floor 1 falls at 70 s")
+	equal(Schedule.warnFloor(s), 0, "warn floor resets")
+	equal(Schedule.nextCollapseAt(s), 208, "next one 38 s later")
+	for n = 2, 8 do
+		local at = 170 + 38 * (n - 1)
+		event, floor = Schedule.step(s, at - 10)
+		check(event == "warn" and floor == n, `floor {n} warns`)
+		event, floor = Schedule.step(s, at)
+		check(event == "collapse" and floor == n, `floor {n} falls`)
+	end
+	check(Schedule.done(s), "schedule ends after floor 8")
+	equal(Schedule.nextCollapseAt(s), 0, "nothing left")
+	equal((Schedule.step(s, 9999)), nil, "no event after the end")
+	equal(Schedule.force(s, 9999), nil, "nothing left to force")
+end
+
+-- 2. Speed-up and its floor
+do
+	local s = Schedule.new(config.Round, 8, 0)
+	Schedule.speedup(s, 30)
+	equal(s.interval, 34.2, "one finisher")
+	equal(s.nextAt, 70, "first collapse does not move")
+	Schedule.force(s, 70)
+	equal(s.nextAt, 104.2, "shorter gap is used")
+	Schedule.speedup(s, 75)
+	equal(s.nextAt, 70 + 30.78, "running gap shrinks")
+	Schedule.step(s, 95)
+	Schedule.speedup(s, 96)
+	equal(s.nextAt, 70 + 30.78, "warned floor keeps its time")
+	for _ = 1, 10 do
+		Schedule.speedup(s, 96)
+	end
+	equal(s.interval, 22, "gap never below 22 s")
+	local late = Schedule.new(config.Round, 8, 0)
+	Schedule.force(late, 70)
+	for _ = 1, 10 do
+		Schedule.speedup(late, 90)
+	end
+	equal(late.nextAt, 100, "a full warning is always left")
+end
+
+-- 3. Pause
+do
+	local s = Schedule.new(config.Round, 8, 0)
+	Schedule.setEnabled(s, false, 20)
+	equal((Schedule.step(s, 500)), nil, "no collapse while off")
+	equal(Schedule.nextCollapseAt(s), 0, "no time shown while off")
+	Schedule.setEnabled(s, true, 500)
+	equal(s.nextAt, 550, "continues with the time that was left")
+end
+
+-- 4. Reward math
+do
+	local reward = config.Reward
+	local sum, ghostSum = 0, 0
+	for n = 1, 8 do
+		sum += RewardMath.floor(reward, n, false)
+		ghostSum += RewardMath.floor(reward, n, true)
+	end
+	equal(RewardMath.floor(reward, 1, false), 12, "floor 1 coins")
+	equal(sum, 152, "all floors")
+	equal(ghostSum, 76, "ghosts get half")
+	equal(RewardMath.place(reward, 1), 50, "1st")
+	equal(RewardMath.place(reward, 2), 30, "2nd")
+	equal(RewardMath.place(reward, 3), 20, "3rd")
+	equal(RewardMath.place(reward, 4), 0, "4th")
+	equal(RewardMath.place(reward, 0), 0, "ghost place")
+	local coins, bonus = RewardMath.apply(12, 1)
+	check(coins == 12 and bonus == 0, "no multiplier")
+	coins, bonus = RewardMath.apply(12, 2)
+	check(coins == 24 and bonus == 12, "double")
+	coins, bonus = RewardMath.apply(15, 1.5)
+	check(coins == 23 and bonus == 8, "rounded")
+	coins, bonus = RewardMath.apply(12, 0 / 0)
+	check(coins == 12 and bonus == 0, "bad multiplier")
+	coins, bonus = RewardMath.apply(-5, 2)
+	check(coins == 0 and bonus == 0, "negative base")
+	equal((RewardMath.apply(0 / 0, 1)), 0, "NaN base")
+end
+
+-- 5. Phases
+do
+	local s = State.new(config, 0)
+	s.ready = true
+	State.tick(s, 20)
+	equal(s.phase, "Intermission", "waits for players")
+	equal(s.phaseEndsAt, 40, "waiting restarts the countdown")
+	State.join(s, 1, "a", 25)
+	s.ready = false
+	State.tick(s, 40)
+	equal(s.phase, "Intermission", "waits for the tower")
+	s.ready = true
+	State.tick(s, 41)
+	equal(s.phase, "Active", "starts")
+	equal(s.phaseEndsAt, 41 + 336, "end time is the last collapse")
+	check(State.force(s, "Ending", 50), "force ending")
+	equal(s.phase, "Ending", "ending")
+	State.tick(s, 55.9)
+	equal(s.phase, "Ending", "ending lasts 6 s")
+	State.tick(s, 56)
+	equal(s.phase, "Intermission", "next round")
+	equal(s.roundId, 2, "round id grows")
+	check(not s.ready, "needs a new tower")
+	State.force(s, "Active", 57)
+	State.tick(s, 57)
+	equal(s.phase, "Intermission", "forced start still waits for the tower")
+	s.ready = true
+	State.tick(s, 58)
+	equal(s.phase, "Active", "forced start")
+	check(not State.force(s, "nonsense", 58), "unknown phase")
+end
+
+-- 6. Clearing floors
+do
+	local s = active({ 1 })
+	local r = s.records[1]
+	State.observe(s, 1, 21, PLAZA, false, false, false)
+	check(not r.entered, "the plaza is not the tower")
+	walkIn(s, 1, 22)
+	check(r.entered and #s.commands == 0, "walking in moves nobody")
+	State.observe(s, 1, 24.9, on(1), true, true, false)
+	equal(r.current, 1, "too fast")
+	State.observe(s, 1, 25, on(1), true, true, false)
+	equal(r.current, 2, "cleared after 3 s")
+	equal(r.floor, 1, "one floor counted")
+	State.observe(s, 1, 25.1, on(1), true, true, false)
+	equal(r.current, 2, "one floor per clear")
+	local list = drain(s)
+	local command = find(list, "clear", 1)
+	check(command and command.floor == 1 and not command.ghost, "clear command")
+	check(not State.touchGoal(s, 1, 5, 60), "cannot skip floors")
+	check(not State.touchSummit(s, 1, 60), "summit needs all floors")
+	s.minFloorSeconds = 0
+	for n = 2, 8 do
+		check(State.touchGoal(s, 1, n, 60), `fast mode clears floor {n}`)
+	end
+	check(not State.touchGoal(s, 1, 9, 60), "there is no floor 9 goal")
+	equal(r.current, 9, "only the summit left")
+	local jumper = active({ 1 })
+	State.observe(jumper, 1, 90, on(1), true, true, false)
+	State.observe(jumper, 1, 90.1, on(1), true, true, false)
+	equal(jumper.records[1].current, 1, "time counts from entering, not from the round start")
+end
+
+-- 7. Falls and bad positions
+do
+	local s = active({ 1 })
+	walkIn(s, 1, 21)
+	State.touchGoal(s, 1, 1, 25)
+	drain(s)
+	State.observe(s, 1, 26, Vector3.new(0, 40.5 - 7, 0), true, false, false)
+	equal(#s.commands, 0, "7 below the plate is no fall")
+	State.observe(s, 1, 27, Vector3.new(0, 40.5 - 8.5, 0), true, false, false)
+	local move = find(drain(s), "move", 1)
+	check(move and move.floor == 2, "a fall goes back to the floor start")
+	State.observe(s, 1, 27.2, PLAZA, false, false, false)
+	equal(#s.commands, 0, "old positions after a move are ignored")
+	State.observe(s, 1, 28, Vector3.new(0 / 0, 0, 0), false, false, false)
+	State.observe(s, 1, 28, Vector3.new(0, -1e9, 0), false, false, false)
+	equal(#s.commands, 0, "NaN and far positions are ignored")
+	State.respawned(s, 1, 30)
+	move = find(drain(s), "move", 1)
+	check(move and move.floor == 2, "a reset goes back to the floor start")
+end
+
+-- 8. Collapse, ghosts, plaza, late entry
+do
+	local s = active({ 1, 2, 3 }) -- 1 stays on floor 1, 2 is on floor 2, 3 never leaves the plaza
+	walkIn(s, 1, 21)
+	walkIn(s, 2, 21)
+	State.touchGoal(s, 2, 1, 25)
+	drain(s)
+	State.tick(s, 80)
+	local list, counts = drain(s)
+	equal(find(list, "warn").floor, 1, "floor 1 warns")
+	State.tick(s, 90)
+	list, counts = drain(s)
+	equal(find(list, "collapse").floor, 1, "floor 1 falls")
+	check(find(list, "ghost", 1) ~= nil, "caught player becomes a ghost")
+	equal(find(list, "move", 1).floor, 2, "and goes one floor up")
+	check(s.records[1].ghost and s.records[1].current == 2 and s.records[1].floor == 0, "ghost record")
+	check(not s.records[2].ghost and find(list, "move", 2) == nil, "player above is safe")
+	check(s.records[3].ghost and s.records[3].current == 2, "plaza player is a ghost too")
+	check(find(list, "move", 3) == nil and find(list, "ghost", 3) == nil, "plaza player is left alone")
+	equal(counts.move, 1, "only one move")
+
+	State.join(s, 4, "late", 95)
+	check(s.records[4].ghost and s.records[4].current == 2 and not s.records[4].entered, "late joiner is a ghost")
+	State.observe(s, 4, 96, PLAZA, false, false, false)
+	State.respawned(s, 4, 96)
+	equal(#s.commands, 0, "late joiner stays in the plaza")
+	State.observe(s, 4, 97, Vector3.new(20, 4, 20), false, false, false)
+	list = drain(s)
+	equal(find(list, "move", 4).floor, 2, "stepping into the footprint lifts them up")
+	check(find(list, "ghost", 4) ~= nil and s.records[4].entered, "and tells them they are a ghost")
+	State.touchGoal(s, 4, 2, 101)
+	check(find(drain(s), "clear", 4).ghost, "ghost clear is marked")
+
+	State.leave(s, 2)
+	equal(State.collapseNow(s, 110), 2, "forced collapse")
+	check(find(drain(s), "move", 2) == nil, "nobody moves a player who left")
+	State.join(s, 2, "p2", 112)
+	check(s.records[2].ghost and s.records[2].floor == 1, "coming back keeps the progress")
+	equal(s.schedule.nextAt, 148, "forced collapse restarts the gap")
+end
+
+-- 9. Finishing
+do
+	local s = active({ 1, 2, 3, 4, 5 })
+	walkIn(s, 5, 20)
+	local now = climb(s, 1, 20)
+	local list = drain(s)
+	equal(find(list, "finish", 1).place, 1, "1st place")
+	local speed = find(list, "speedup")
+	equal(speed.interval, 34.2, "new gap in the notice")
+	equal(speed.factor, 0.9, "factor in the notice")
+	check(not State.touchSummit(s, 1, now), "finishing counts once")
+	climb(s, 2, 20)
+	climb(s, 3, 20)
+	climb(s, 4, 20)
+	list = drain(s)
+	equal(find(list, "finish", 2).place, 2, "2nd place")
+	equal(find(list, "finish", 4).place, 4, "4th place")
+	equal(s.finishers, 4, "finisher count")
+	State.tick(s, 50)
+	equal(s.phase, "Active", "round goes on while somebody climbs")
+	State.leave(s, 5)
+	State.tick(s, 50.1)
+	equal(s.phase, "Ending", "ends when everyone left has finished")
+
+	local g = active({ 1 })
+	walkIn(g, 1, 21)
+	State.collapseNow(g, 30)
+	climb(g, 1, 30)
+	list = drain(g)
+	equal(find(list, "finish", 1).place, 0, "ghost has no place")
+	check(find(list, "speedup") == nil and g.finishers == 0, "ghost does not speed things up")
+	State.tick(g, 60)
+	equal(g.phase, "Ending", "a ghost on the summit can end the round")
+end
+
+-- 10. Other round ends
+do
+	local s = active({ 1, 2 })
+	walkIn(s, 1, 21)
+	State.tick(s, 60)
+	equal(s.phase, "Active", "running")
+	for _ = 1, 8 do
+		State.collapseNow(s, 60)
+	end
+	local list = drain(s)
+	local last = list[#list]
+	check(not (last.kind == "move" and last.floor == 9), "no move to the summit after the last collapse")
+	State.tick(s, 60.1)
+	equal(s.phase, "Ending", "floor 8 fell")
+
+	s = active({ 1 })
+	climb(s, 1, 20)
+	State.join(s, 2, "idle", 40)
+	State.tick(s, 60)
+	equal(s.phase, "Ending", "plaza players do not hold the round")
+
+	local calm = table.clone(config) :: any
+	calm.Round = table.clone(config.Round)
+	calm.Round.CollapseEnabled = false
+	s = active({ 1 }, calm)
+	State.tick(s, 400)
+	equal(s.phase, "Active", "no collapses, no end")
+	check(find(drain(s), "collapse") == nil and State.nextCollapseAt(s) == 0, "collapses are off")
+	State.tick(s, 620)
+	equal(s.phase, "Ending", "safety cap")
+
+	s = active({ 1 })
+	State.tick(s, 20 + 336) -- one long hitch
+	equal(s.schedule.collapsed, 1, "a long hitch drops one floor, not all")
+end
+
+-- 11. Outside a round
+do
+	local s = State.new(config, 0)
+	State.join(s, 1, "a", 0)
+	State.observe(s, 1, 1, PLAZA, false, false, false)
+	equal(#s.commands, 0, "plaza is fine in the intermission")
+	State.observe(s, 1, 2, on(1), false, false, false)
+	equal(find(drain(s), "move", 1).floor, 0, "the building site is cleared")
+	State.respawned(s, 1, 3)
+	check(not State.touchGoal(s, 1, 1, 3) and #s.commands == 0, "nothing counts before the start")
+end
+
+-- 12. Bots and result rows
+do
+	local s = State.new(config, 0)
+	State.join(s, 1, "me", 0)
+	State.join(s, 2, "idle", 0)
+	State.join(s, -1, "bot", 0, 4)
+	s.ready = true
+	State.tick(s, 20)
+	walkIn(s, 1, 20)
+	State.touchGoal(s, 1, 1, 23)
+	State.credit(s, 1, 24, 12)
+	for step = 0, 9 * 40 do
+		State.tick(s, 20 + step / 10)
+	end
+	local bot = s.records[-1]
+	check(bot.place == 1 and bot.floor == 8, "bot climbs in order and finishes")
+	equal(s.phase, "Active", "a bot does not end the round")
+	local rows = State.rows(s)
+	equal(#rows, 2, "only people who took part")
+	equal(rows[1].userId, -1, "finisher first")
+	check(rows[2].coins == 24 and rows[2].bonus == 12, "coins and bonus")
+	check(rows[2].floor == 1 and rows[2].place == 0 and rows[2].name == "me" and not rows[2].ghost, "row fields")
+	State.force(s, "Intermission", 70)
+	check(s.phase == "Ending" and #State.rows(s) == 2, "forced end still has its results")
+	State.tick(s, 70)
+	equal(s.phase, "Intermission", "forced intermission")
+	check(s.records[-1] == nil and s.records[1].floor == 0 and s.records[1].coins == 0, "next round starts clean")
+end
+
+-- 13. The real Config has what the logic reads
+do
+	local s = State.new(Config, 0)
+	State.join(s, 1, "a", 0)
+	s.ready = true
+	State.tick(s, Config.Round.Intermission)
+	climb(s, 1, Config.Round.Intermission)
+	equal(s.finishers, 1, "a full climb with the real Config")
+end
+
+print(`{passed}/{total} passed`)
+if passed < total then
+	process.exit(1)
+end

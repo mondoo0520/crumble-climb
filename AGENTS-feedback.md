@@ -31,3 +31,8 @@
 
 - 무슨 일: 게임을 직접 할 수 없고 영상을 보는 것은 비싸서, 첫 5분과 인게임 HUD 칸이 대부분 "미확인"이나 설명글 추정으로 남았다.
 - 고칠 문장 (10절 선행 게임 항목): "첫 5분과 인게임 화면은 설명글, 위키, 게임 페이지로 추정하고 추정이라고 적는다. 영상 확인은 UI나 연출을 만들기 직전에 2~3개만 한다."
+
+## 7. 3절·7절: 플레이 테스트에서 걸린 엔진 동작 세 가지 (2026-12-29)
+
+- 무슨 일: (1) `Humanoid.Jump = true`와 `Humanoid:Move`를 `PreSimulation`이나 `PostSimulation`에서 쓰면 무시됐다. `RenderStepped`나 `PreAnimation`에서는 먹고, `Humanoid:ChangeState(Jumping)`과 속도 쓰기는 언제든 먹는다. 하위 에이전트가 짠 점프 버퍼와 측정 훅이 이 때문에 안 돌았다. (2) 플레이 중 `PlayerScripts`에 `PlayerModule`이 없어 `WaitForChild("PlayerModule")`이 끝없이 기다렸고, 테스트 스크립트가 60초 타임아웃으로 죽었다. (3) `execute_luau`(Server)에서 서비스 모듈을 `require`하면 게임이 쓰는 것과 다른 사본이 와서 상태가 비어 있다.
+- 고칠 문장 (7절 엔진 주의나 3절 확인 방법에 추가): "코드로 캐릭터를 걷게 하거나 점프시킬 때 Humanoid 입력은 `RenderStepped`나 `PreAnimation`에서 쓴다. 물리 단계에서는 `ChangeState`와 속도만 쓴다." / "테스트 스크립트의 `WaitForChild`에는 늘 시간 제한을 준다. `PlayerModule`은 없을 수 있다." / "플레이 중 서버 상태는 테스트 훅이나 속성으로 읽는다. `execute_luau`에서 `require`한 모듈은 사본이라 상태가 없다."
