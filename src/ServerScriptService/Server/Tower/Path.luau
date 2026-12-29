@@ -12,14 +12,41 @@ type Layout = Validator.Layout
 type Context = Validator.Context
 type Air = Validator.Air
 
--- A vertical shaft climbed by kicking off two facing walls in turn.
+-- A climb by wall kicks: two tall facing walls, or with `stagger` one short wall per kick,
+-- each that much further along.
 export type Shaft = {
 	lead: number, -- height of the first wall contact above the shaft base
 	kicks: number,
 	kickRise: number,
+	stagger: number?,
+}
+-- Hazards that belong to a step.
+export type Bar = { size: Vector3, lift: number, period: number, phase: number, crossStep: number }
+export type Gate = { boxes: { Element } } -- pos.X: across the hop, pos.Y: up from the platform, pos.Z: along the hop
+export type Bridge = {
+	width: number,
+	bars: number,
+	margin: number,
+	pocket: number,
+	bar: Vector3, -- size: across, up, along
+	lift: number,
+	swing: number, -- from the middle of the bridge to the end of a swing
+	period: number,
 }
 -- One hop onto a new platform. With `shaft`, that platform is the shaft base.
-export type Step = { kind: string, rise: number, size: number, shaft: Shaft? }
+export type Step = {
+	kind: string,
+	rise: number,
+	size: number,
+	shaft: Shaft?,
+	power: number?, -- of a "bounce" hop
+	bouncer: number?, -- the new platform is a bouncer with this power
+	vanish: { period: number, on: number, phase: number }?, -- the new platform comes and goes
+	mover: { travel: number, period: number, phase: number }?, -- the new platform slides
+	bar: Bar?, -- a bar turns on the new platform
+	gate: Gate?, -- hazards in the middle of the hop
+	bridge: Bridge?, -- the new platform leads onto a bridge
+}
 export type Path = (progress: number) -> (number, number)
 export type Plan = { steps: { Step }, path: Path, shape: string }
 
@@ -40,6 +67,10 @@ local SEARCH = {
 	ShaftOffset = 3, -- sideways shift of a shaft against the platform before it
 	WallThickness = 1.5,
 	WallExtra = 4, -- wall left above the last contact
+	StaggerDepth = 5, -- a staggered wall: length, and height below and above the contact
+	StaggerBelow = 3,
+	StaggerAbove = 3.5,
+	SpotSize = 0.3, -- bouncers are aimed at with this much of their middle
 	Approach = 0.7, -- share of the shaft width covered by the jump onto the first wall
 }
 
@@ -166,17 +197,98 @@ function Path.split(ctx: Context, total: number, n: number, jitter: number): { n
 	return parts
 end
 
+---- Step lists ----
+
+local function heightOf(step: Step): number
+	local shaft = step.shaft
+	return step.rise + if shaft then shaft.lead + shaft.kicks * shaft.kickRise else 0
+end
+
+function Path.step(ctx: Context, shape: any, kind: string, rise: number): Step
+	local range = shape.Size[ctx.tier]
+	return { kind = kind, rise = rise, size = ctx.rng:NextNumber(range[1], range[2]) }
+end
+
+function Path.range(ctx: Context, range: { number }): number
+	return ctx.rng:NextNumber(range[1], range[2])
+end
+
+-- Special steps in groups, with plain jumps before, between (at least one) and after them.
+-- `shape` is a table of Config.Sections.
+function Path.mix(ctx: Context, shape: any, groups: { { Step } }): { Step }
+	local steps: { Step } = {}
+	local rest = ctx.goal.Y - ctx.start.Y
+	for _, group in groups do
+		for _, step in group do
+			rest -= heightOf(step)
+		end
+	end
+	local lead = shape.Lead
+	if shape.LeadRise then
+		for _ = 1, lead do
+			local rise = Path.range(ctx, shape.LeadRise)
+			table.insert(steps, Path.step(ctx, shape, "jump", rise))
+			rest -= rise
+		end
+		lead = 0
+	end
+	local count = math.max(lead + #groups - 1 + shape.Tail, math.floor(rest / shape.JumpRise + 0.5))
+	local rises = Path.split(ctx, rest, count, shape.JumpJitter)
+	local used = 0
+	local function jumps(upTo: number)
+		while used < upTo do
+			used += 1
+			table.insert(steps, Path.step(ctx, shape, "jump", rises[used]))
+		end
+	end
+	jumps(lead)
+	local between = count - lead - shape.Tail
+	for i, group in groups do
+		table.move(group, 1, #group, #steps + 1, steps)
+		jumps(lead + math.max(math.floor(between * i / #groups), math.min(i, #groups - 1)))
+	end
+	jumps(count)
+	return steps
+end
+
+function Path.route(ctx: Context, shape: any): Path
+	local flip = ctx.rng:NextInteger(0, 1) == 1
+	local radius = Path.range(ctx, shape.SpiralRadius)
+	if ctx.rng:NextInteger(1, 2) == 1 then
+		return paths.spiral(ctx, radius, shape.Turns, flip)
+	end
+	return paths.zigzag(ctx, ctx.rng:NextInteger(shape.Lanes[1], shape.Lanes[2]), shape.LaneReach, flip)
+end
+
 ---- Search ----
 
-type Move = { solids: { Element }, hops: { Hop }, airs: { Air }, exit: Element, score: number }
+-- A hazard as the search sees it: all the space it ever takes up. `owner` is the platform
+-- it belongs to, if hops from that platform may pass it.
+type Guard = { space: Element, owner: Element? }
+-- `elements` go into the layout; `solids` is the space the platforms and walls among them take up.
+-- The next hop starts from `exit`, which is part of the solid `body`. `shift` is how far a
+-- mover has come by then.
+type Move = {
+	elements: { Element },
+	solids: { Element },
+	guards: { Guard },
+	hops: { Hop },
+	airs: { Air },
+	exit: Element,
+	body: Element,
+	shift: Vector3,
+	score: number,
+}
+
+local STILL = Vector3.new(0, 0, 0)
 
 -- Share of the max reach (under a ceiling `free` above the feet) a hop should use on this tier.
-local function band(ctx: Context, kind: string, rise: number, free: number): (number, number)
+local function band(ctx: Context, kind: string, rise: number, free: number, power: number?): (number, number)
 	local range = ctx.validate.TierUse[ctx.tier]
 	local low, high = range[1], range[2]
-	if kind == "dash" or kind == "dashjump" then
+	if kind == "dash" or kind == "dashjump" or kind == "double" then
 		local plain = Reach.maxDistance("jump", rise, ctx.move)
-		low = math.max(low, plain * SEARCH.Beyond / Reach.maxDistance(kind, rise, ctx.move, nil, free))
+		low = math.max(low, plain * SEARCH.Beyond / Reach.maxDistance(kind, rise, ctx.move, power, free))
 	elseif kind == "wall" then
 		low = math.max(low, SEARCH.ShaftMinWidth / Reach.maxDistance(kind, rise, ctx.move, nil, free))
 	end
@@ -209,22 +321,158 @@ local function platform(shape: string, x: number, top: number, z: number, sx: nu
 	}
 end
 
--- A random move for one step: the new platform, or a whole shaft with its exit platform.
-local function propose(ctx: Context, from: Element, step: Step, shape: string, angle: number, wallId: number): Move
+local function hazard(pos: Vector3, size: Vector3, yaw: number, kinetic: Validator.Kinetic?): Element
+	return { kind = "hazard", shape = "box", pos = pos, size = size, rot = Vector3.new(0, yaw, 0), kinetic = kinetic }
+end
+
+local function gapOf(ctx: Context, step: Step, free: number): number
+	local low, high = band(ctx, step.kind, step.rise, free, step.power)
+	return ctx.rng:NextNumber(low, high) * Reach.maxDistance(step.kind, step.rise, ctx.move, step.power, free)
+end
+
+-- The hazards of a gate, set up around the middle of a hop.
+local function gateOf(gate: Gate, a: Vector3, b: Vector3): { Element }
+	local d = b - a
+	local length = math.sqrt(d.X * d.X + d.Z * d.Z)
+	local ux, uz = d.X / length, d.Z / length
+	local yaw = math.deg(math.atan2(ux, uz)) -- turns +Z along the hop, +X across it
+	local function turned(v: Vector3): Vector3
+		return Vector3.new(v.X * uz + v.Z * ux, v.Y, v.Z * uz - v.X * ux)
+	end
+	local list = {}
+	for i, box in gate.boxes do
+		local kinetic = box.kinetic
+		if kinetic and kinetic.offset then
+			kinetic = { type = kinetic.type, offset = turned(kinetic.offset), period = kinetic.period, phase = kinetic.phase }
+		end
+		list[i] = hazard((a + b) / 2 + turned(box.pos), box.size, yaw, kinetic)
+	end
+	return list
+end
+
+-- A random move onto one new platform, with whatever moves on it or in front of it.
+local function proposePlatform(ctx: Context, from: Element, shift: Vector3, step: Step, shape: string, angle: number): Move
 	local rng = ctx.rng
 	local under = from.pos.Y + from.size.Y / 2
-	local top, free = under + step.rise, room(under)
-	local low, high = band(ctx, step.kind, step.rise, free)
-	local gap = rng:NextNumber(low, high) * Reach.maxDistance(step.kind, step.rise, ctx.move, nil, free)
-	local shaft = step.shaft
-	if not shaft then
-		local target = platform(shape, 0, top, 0, step.size, step.size)
-		slide(from, target, math.cos(angle), math.sin(angle), 0, 0, gap)
-		local a, b = span(from, target)
-		local hop: Hop = { from = a, to = b, kind = step.kind }
-		return { solids = { target }, hops = { hop }, airs = { Validator.hopAir(hop, ctx.move, RADIUS) }, exit = target, score = 0 }
+	local top = under + step.rise
+	local gap = gapOf(ctx, step, room(under))
+	local bouncer, mover, vanish, bar = step.bouncer, step.mover, step.vanish, step.bar
+	local target = platform(if bar then "cylinder" else shape, 0, top, 0, step.size, step.size)
+	local spot = if bouncer then platform("box", 0, top, 0, SEARCH.SpotSize, SEARCH.SpotSize) else target
+	slide(from, spot, math.cos(angle), math.sin(angle), 0, 0, gap)
+	target.pos = spot.pos
+	local a, b = span(from, spot)
+	local hop: Hop = { from = a - shift, to = b, kind = step.kind, power = step.power }
+	local entry: Hop = { from = a, to = b, kind = step.kind, power = step.power }
+	local move: Move = {
+		elements = { target },
+		solids = { target },
+		guards = {},
+		hops = { hop },
+		airs = { Validator.hopAir(entry, ctx.move, RADIUS) },
+		exit = spot,
+		body = target,
+		shift = STILL,
+		score = 0,
+	}
+	if bouncer then
+		target.kind = "bouncer"
+		target.power = bouncer
+	elseif vanish then
+		target.kinetic = { type = "vanish", period = vanish.period, on = vanish.on, phase = vanish.phase }
+	elseif mover then
+		-- Reached at one end of its slide, left at the other.
+		local way = rng:NextNumber(0, 2 * math.pi)
+		local offset = Vector3.new(math.cos(way) * mover.travel, 0, math.sin(way) * mover.travel)
+		target.kinetic = { type = "mover", offset = offset, period = mover.period, phase = mover.phase }
+		move.shift = offset
+		move.body = Validator.swept(target)
+		move.solids = { move.body }
+		move.exit = { kind = "platform", shape = target.shape, pos = target.pos + offset, size = target.size }
+	elseif bar then
+		local at = target.pos + Vector3.new(0, (SEARCH.Thickness + bar.size.Y) / 2 + bar.lift, 0)
+		local blade = hazard(at, bar.size, 0, {
+			type = "spinner",
+			axis = Vector3.new(0, 1, 0),
+			period = bar.period,
+			phase = bar.phase,
+		})
+		table.insert(move.elements, blade)
+		table.insert(move.guards, { space = Validator.swept(blade), owner = target })
+		-- Room to jump the bar anywhere on the platform.
+		table.insert(move.airs, {
+			ax = target.pos.X,
+			az = target.pos.Z,
+			bx = target.pos.X,
+			bz = target.pos.Z,
+			low = top,
+			high = top + ctx.move.JumpHeight + Config.Tower.CharacterHeight,
+			radius = step.size / 2,
+		})
 	end
+	if step.gate then
+		for _, e in gateOf(step.gate, a, b) do
+			table.insert(move.elements, e)
+			table.insert(move.guards, { space = Validator.swept(e) })
+		end
+	end
+	return move
+end
 
+-- A bridge with bars swinging across it. A platform at each end, a safe pocket between two bars.
+local function proposeBridge(ctx: Context, from: Element, shift: Vector3, step: Step, shape: string, angle: number, bridge: Bridge): Move
+	local move = proposePlatform(ctx, from, shift, step, "box", angle)
+	local entry = move.exit
+	local quarter = ctx.rng:NextInteger(1, 4)
+	local dx, dz = ({ 1, 0, -1, 0 })[quarter], ({ 0, 1, 0, -1 })[quarter]
+	local top = entry.pos.Y + entry.size.Y / 2
+	local length = bridge.bars * bridge.bar.Z + (bridge.bars - 1) * bridge.pocket + 2 * bridge.margin
+	local function at(along: number, across: number, y: number): Vector3
+		return Vector3.new(entry.pos.X + dx * along + dz * across, y, entry.pos.Z + dz * along + dx * across)
+	end
+	local function sized(along: number, height: number, across: number): Vector3
+		return if dx ~= 0 then Vector3.new(along, height, across) else Vector3.new(across, height, along)
+	end
+	local edge = step.size / 2
+	local strip = platform("box", 0, top, 0, 1, 1)
+	strip.pos, strip.size = at(edge + length / 2, 0, entry.pos.Y), sized(length, SEARCH.Thickness, bridge.width)
+	local exit = platform("box", 0, top, 0, step.size, step.size)
+	exit.pos = at(2 * edge + length, 0, entry.pos.Y)
+	for _, e in { strip, exit } do
+		table.insert(move.elements, e)
+		table.insert(move.solids, e)
+	end
+	local stand = at(edge - Config.Validate.BodyRadius, 0, top)
+	for i = 1, bridge.bars do
+		local middle = edge + bridge.margin + bridge.bar.Z / 2 + (i - 1) * (bridge.bar.Z + bridge.pocket)
+		local height = top + bridge.lift + bridge.bar.Y / 2
+		local base = at(middle, -bridge.swing, height)
+		local blade = hazard(base, sized(bridge.bar.Z, bridge.bar.Y, bridge.bar.X), 0, {
+			type = "mover",
+			offset = at(middle, bridge.swing, height) - base,
+			period = bridge.period,
+			phase = ctx.rng:NextNumber(0, 1),
+		})
+		table.insert(move.elements, blade)
+		table.insert(move.guards, { space = Validator.swept(blade) })
+		local after = middle + (bridge.bar.Z + bridge.pocket) / 2
+		if i == bridge.bars then
+			after = edge + length + Config.Validate.BodyRadius
+		end
+		local next = at(after, 0, top)
+		table.insert(move.hops, { from = stand, to = next, kind = "walk" })
+		stand = next
+	end
+	move.exit, move.body = exit, exit
+	return move
+end
+
+-- A climb by wall kicks with its exit platform.
+local function proposeShaft(ctx: Context, from: Element, shift: Vector3, step: Step, angle: number, wallId: number, shaft: Shaft): Move
+	local rng = ctx.rng
+	local under = from.pos.Y + from.size.Y / 2
+	local top = under + step.rise
+	local gap = gapOf(ctx, step, room(under))
 	-- Enter through the open side: the walls stand left and right of the entry direction.
 	local quarter = math.floor(angle / (math.pi / 2) + 0.5) % 4
 	local dx, dz = ({ 1, 0, -1, 0 })[quarter + 1], ({ 0, 1, 0, -1 })[quarter + 1]
@@ -234,94 +482,147 @@ local function propose(ctx: Context, from: Element, step: Step, shape: string, a
 	local wallLow, wallHigh = band(ctx, "wall", shaft.kickRise, lastKick)
 	local width = rng:NextNumber(wallLow, wallHigh)
 		* Reach.maxDistance("wall", shaft.kickRise, ctx.move, nil, lastKick)
+	local stagger = shaft.stagger or 0
+	width = math.max(math.sqrt(math.max(width * width - stagger * stagger, 0)), SEARCH.ShaftMinWidth)
 	local function sized(along: number, height: number, depth: number): Vector3
 		return if ux ~= 0 then Vector3.new(along, height, depth) else Vector3.new(depth, height, along)
 	end
 
 	local base = platform("box", 0, top, 0, 1, 1)
 	base.size = sized(width, SEARCH.Thickness, SEARCH.ShaftBaseDepth)
-	local shift = rng:NextNumber(-SEARCH.ShaftOffset, SEARCH.ShaftOffset)
-	slide(from, base, dx, dz, ux * shift, uz * shift, gap)
+	local sideways = rng:NextNumber(-SEARCH.ShaftOffset, SEARCH.ShaftOffset)
+	slide(from, base, dx, dz, ux * sideways, uz * sideways, gap)
 	local cx, cz = base.pos.X, base.pos.Z
-	local function at(along: number, y: number): Vector3
-		return Vector3.new(cx + ux * along, y, cz + uz * along)
+	local function at(along: number, y: number, forward: number): Vector3
+		return Vector3.new(cx + ux * along + dx * forward, y, cz + uz * along + dz * forward)
 	end
 
 	local a, b = span(from, base)
 	local entry: Hop = { from = a, to = b, kind = step.kind }
-	local hops: { Hop } = { entry }
-	local face, y = 1, top + shaft.lead
+	local hops: { Hop } = { { from = a - shift, to = b, kind = step.kind } }
+	local face, y, ahead = 1, top + shaft.lead, 0
 	table.insert(hops, {
-		from = at(width * (0.5 - SEARCH.Approach), top),
-		to = at(width / 2, y),
+		from = at(width * (0.5 - SEARCH.Approach), top, 0),
+		to = at(width / 2, y, 0),
 		kind = "jump",
 	})
+	local solids: { Element } = { base }
+	local function wall(sign: number, low: number, high: number, depth: number)
+		table.insert(solids, {
+			kind = "wall",
+			shape = "box",
+			pos = at(sign * (width + SEARCH.WallThickness) / 2, (low + high) / 2, ahead),
+			size = sized(SEARCH.WallThickness, high - low, depth),
+			wallId = wallId + #solids - 1,
+		})
+	end
 	for _ = 1, shaft.kicks do
+		if stagger > 0 then
+			wall(face, y - SEARCH.StaggerBelow, y + SEARCH.StaggerAbove, SEARCH.StaggerDepth)
+		end
 		table.insert(hops, {
-			from = at(face * width / 2, y),
-			to = at(-face * width / 2, y + shaft.kickRise),
+			from = at(face * width / 2, y, ahead),
+			to = at(-face * width / 2, y + shaft.kickRise, ahead + stagger),
 			kind = "wall",
 		})
-		face, y = -face, y + shaft.kickRise
+		face, y, ahead = -face, y + shaft.kickRise, ahead + stagger
 	end
 
 	-- `face` is now the exit side and y the exit height. The exit sits on top of that wall.
 	local exit = platform("box", 0, y, 0, 1, 1)
 	exit.size = sized(step.size, SEARCH.Thickness, step.size)
-	exit.pos = at(face * (width + step.size) / 2, y - SEARCH.Thickness / 2)
-	local bottom = top - SEARCH.Thickness
-	local function wall(sign: number, wallTop: number, id: number): Element
-		return {
-			kind = "wall",
-			shape = "box",
-			pos = at(sign * (width + SEARCH.WallThickness) / 2, (bottom + wallTop) / 2),
-			size = sized(SEARCH.WallThickness, wallTop - bottom, SEARCH.ShaftDepth),
-			wallId = id,
-		}
+	exit.pos = at(face * (width + step.size) / 2, y - SEARCH.Thickness / 2, ahead)
+	if stagger == 0 then
+		local bottom = top - SEARCH.Thickness
+		wall(face, bottom, y - SEARCH.Thickness, SEARCH.ShaftDepth)
+		wall(-face, bottom, y - shaft.kickRise + SEARCH.WallExtra, SEARCH.ShaftDepth)
 	end
-	local exitWall = wall(face, y - SEARCH.Thickness, wallId)
-	local farWall = wall(-face, y - shaft.kickRise + SEARCH.WallExtra, wallId + 1)
-	local left, right = at(-width / 2, 0), at(width / 2, 0)
+	table.insert(solids, exit)
+	local first, last = at(0, 0, 0), at(0, 0, ahead)
 	local inside: Air = {
-		ax = left.X,
-		az = left.Z,
-		bx = right.X,
-		bz = right.Z,
+		ax = first.X,
+		az = first.Z,
+		bx = last.X,
+		bz = last.Z,
 		low = top,
 		high = y + Config.Tower.CharacterHeight,
-		radius = RADIUS,
+		radius = width / 2 + RADIUS,
 	}
 	return {
-		solids = { base, exitWall, farWall, exit },
+		elements = solids,
+		solids = solids,
+		guards = {},
 		hops = hops,
 		airs = { Validator.hopAir(entry, ctx.move, RADIUS), inside },
 		exit = exit,
+		body = exit,
+		shift = STILL,
 		score = 0,
 	}
 end
 
--- Adds a "walk" hop wherever the way across a platform is too long to count as one spot.
-local function withWalks(hops: { Hop }): { Hop }
+local function propose(ctx: Context, from: Element, shift: Vector3, step: Step, shape: string, angle: number, wallId: number): Move
+	if step.shaft then
+		return proposeShaft(ctx, from, shift, step, angle, wallId, step.shaft)
+	elseif step.bridge then
+		return proposeBridge(ctx, from, shift, step, shape, angle, step.bridge)
+	end
+	return proposePlatform(ctx, from, shift, step, shape, angle)
+end
+
+-- Adds a "walk" hop wherever the way across a platform is too long to count as one spot, and
+-- a jump over the bar where a hop landed on a platform with one.
+local function withWalks(hops: { Hop }, bars: { [Hop]: Bar }): { Hop }
 	local full: { Hop } = {}
 	for i, hop in hops do
 		local before = hops[i - 1]
-		if before and (hop.from - before.to).Magnitude > Config.Validate.WalkOver then
-			table.insert(full, { from = before.to, to = hop.from, kind = "walk" })
+		if before then
+			local way = (hop.from - before.to).Magnitude
+			local bar = bars[before]
+			if bar and way > bar.crossStep then
+				table.insert(full, { from = before.to, to = hop.from, kind = "jump" })
+			elseif way > Config.Validate.WalkOver then
+				table.insert(full, { from = before.to, to = hop.from, kind = "walk" })
+			end
 		end
 		table.insert(full, hop)
 	end
 	return full
 end
 
+-- Whether a hazard comes too close to a platform or its riders, or into a wall.
+local function menaces(space: Element, e: Element): boolean
+	return math.abs(space.pos.X - e.pos.X) < (space.size.X + e.size.X) / 2 + RADIUS
+		and math.abs(space.pos.Z - e.pos.Z) < (space.size.Z + e.size.Z) / 2 + RADIUS
+		and space.pos.Y - space.size.Y / 2 < e.pos.Y + e.size.Y / 2 + Config.Validate.Headroom
+		and space.pos.Y + space.size.Y / 2 > e.pos.Y - e.size.Y / 2
+end
+
+local function append(list: { any }, more: { any })
+	table.move(more, 1, #more, #list + 1, list)
+end
+
+local function trim(list: { any }, count: number)
+	for i = #list, count + 1, -1 do
+		list[i] = nil
+	end
+end
+
 -- One attempt at following a plan. Returns nil if it runs out of nodes.
 local function attempt(ctx: Context, plan: Plan): Layout?
 	local steps = plan.steps
+	-- The first platform is wide on every tier.
+	if not steps[1].shaft then
+		steps[1].size = math.max(steps[1].size, Config.Sections.FirstWidth)
+	end
 	local start, goal = Validator.startPad(ctx), Validator.goalPad(ctx)
 	local pillar = Validator.exitStep()
 	local solids: { Element } = { start, goal, pillar }
-	local fixed = #solids
+	local elements: { Element } = {}
+	local guards: { Guard } = {}
 	local hops: { Hop } = {}
 	local airs: { Air } = {}
+	local bars: { [Hop]: Bar } = {}
 	local walls = 0
 	local nodes = SEARCH.Nodes
 	local limit = Config.Tower.FloorSize / 2 - SEARCH.EdgeMargin
@@ -358,24 +659,31 @@ local function attempt(ctx: Context, plan: Plan): Layout?
 	travel[#steps] = 0
 	for i = #steps - 1, 1, -1 do
 		local after = steps[i + 1]
-		local _, high = band(ctx, after.kind, after.rise, math.huge)
-		local shaft = after.shaft
-		travel[i] = travel[i + 1] + high * Reach.maxDistance(after.kind, after.rise, ctx.move) + after.size
+		local _, high = band(ctx, after.kind, after.rise, math.huge, after.power)
+		local shaft, bridge = after.shaft, after.bridge
+		travel[i] = travel[i + 1] + high * Reach.maxDistance(after.kind, after.rise, ctx.move, after.power) + after.size
 		if shaft then
-			travel[i] += Reach.maxDistance("wall", shaft.kickRise, ctx.move)
+			travel[i] += Reach.maxDistance("wall", shaft.kickRise, ctx.move) + shaft.kicks * (shaft.stagger or 0)
+		elseif bridge then
+			travel[i] += after.size + bridge.bars * (bridge.bar.Z + bridge.pocket) + 2 * bridge.margin
+		elseif after.mover then
+			travel[i] += after.mover.travel
 		end
 	end
 
 	local hole = Config.Tower.HoleLocal
 	local holeHalf = Config.Tower.HoleSize / 2
+	-- Inside the floor (`margin` from its edge) and out of the column above the entry hole.
+	local function inside(e: Element, margin: number): boolean
+		local hx, hz = e.size.X / 2, e.size.Z / 2
+		return math.abs(e.pos.X) + hx <= limit - margin
+			and math.abs(e.pos.Z) + hz <= limit - margin
+			and (e.pos.X - hx >= hole.X + holeHalf or e.pos.Z - hz >= hole.Z + holeHalf)
+	end
 	local function free(move: Move, from: Element): boolean
 		for _, e in move.solids do
-			local hx, hz = e.size.X / 2, e.size.Z / 2
-			if math.abs(e.pos.X) + hx > limit or math.abs(e.pos.Z) + hz > limit then
+			if not inside(e, if move.shift ~= STILL then Config.Validate.BodyRadius else 0) then
 				return false
-			end
-			if e.pos.X - hx < hole.X + holeHalf and e.pos.Z - hz < hole.Z + holeHalf then
-				return false -- keep the whole column above the entry hole open
 			end
 			for _, other in solids do
 				if stacked(e, other) then
@@ -387,6 +695,11 @@ local function attempt(ctx: Context, plan: Plan): Layout?
 					return false
 				end
 			end
+			for _, guard in guards do
+				if menaces(guard.space, e) then
+					return false
+				end
+			end
 		end
 		for i, air in move.airs do
 			for _, other in solids do
@@ -394,31 +707,65 @@ local function attempt(ctx: Context, plan: Plan): Layout?
 					return false
 				end
 			end
-			-- The hop into a shaft must also clear the shaft's own walls.
-			if i == 1 and #move.solids > 1 and (hits(air, move.solids[2]) or hits(air, move.solids[3])) then
+			for _, guard in guards do
+				if guard.owner ~= from and hits(air, guard.space) then
+					return false
+				end
+			end
+			-- The hop into a shaft must also clear the shaft's own walls, and a bridge is entered at its end.
+			if i == 1 then
+				for k = 2, #move.solids do
+					if hits(air, move.solids[k]) then
+						return false
+					end
+				end
+			end
+		end
+		for _, guard in move.guards do
+			local space = guard.space
+			if not inside(space, 0) then
 				return false
+			end
+			for _, other in solids do
+				if menaces(space, other) then
+					return false
+				end
+			end
+			for _, air in airs do
+				if hits(air, space) then
+					return false
+				end
+			end
+			if not guard.owner and move.solids[2] == nil and menaces(space, move.solids[1]) then
+				return false -- a gate leaves room to stand behind it
 			end
 		end
 		return true
 	end
 
-	local function finish(from: Element): Hop?
+	local function finish(from: Element, body: Element, shift: Vector3): Hop?
 		local hop, gap = landing(from)
 		if not hop or gap < finalLow * finalReach or gap > finalHigh * finalReach then
 			return nil
 		end
 		local air = Validator.hopAir(hop, ctx.move, RADIUS)
 		for _, other in solids do
-			if other ~= from and other ~= goal and hits(air, other) then
+			if other ~= body and other ~= goal and hits(air, other) then
 				return nil
 			end
 		end
+		for _, guard in guards do
+			if guard.owner ~= body and hits(air, guard.space) then
+				return nil
+			end
+		end
+		hop.from -= shift
 		return hop
 	end
 
-	local function place(index: number, from: Element): boolean
+	local function place(index: number, from: Element, body: Element, shift: Vector3): boolean
 		if index == #steps then
-			local hop = finish(from)
+			local hop = finish(from, body, shift)
 			if hop then
 				table.insert(hops, hop)
 			end
@@ -429,14 +776,14 @@ local function attempt(ctx: Context, plan: Plan): Layout?
 		local options: { Move } = {}
 		local turn = ctx.rng:NextNumber(0, 2 * math.pi)
 		for i = 1, SEARCH.Angles do
-			local move = propose(ctx, from, step, plan.shape, turn + 2 * math.pi * i / SEARCH.Angles, walls + 1)
+			local move = propose(ctx, from, shift, step, plan.shape, turn + 2 * math.pi * i / SEARCH.Angles, walls + 1)
 			local _, _, toGoal = span(move.exit, goal)
 			local usable = toGoal <= travel[index]
 			if usable and index == #steps - 1 then
 				local _, gap = landing(move.exit)
 				usable = gap >= finalLow * finalReach and gap <= finalHigh * finalReach
 			end
-			if usable and free(move, from) then
+			if usable and free(move, body) then
 				local dx, dz = move.exit.pos.X - wantX, move.exit.pos.Z - wantZ
 				move.score = math.sqrt(dx * dx + dz * dz) + ctx.rng:NextNumber(0, SEARCH.Noise)
 				table.insert(options, move)
@@ -451,40 +798,36 @@ local function attempt(ctx: Context, plan: Plan): Layout?
 				return false
 			end
 			local move = options[i]
-			local solidCount, hopCount, airCount, wallCount = #solids, #hops, #airs, walls
-			for _, e in move.solids do
-				table.insert(solids, e)
-			end
-			for _, hop in move.hops do
-				table.insert(hops, hop)
-			end
-			for _, air in move.airs do
-				table.insert(airs, air)
+			local solidCount, elementCount, guardCount = #solids, #elements, #guards
+			local hopCount, airCount, wallCount = #hops, #airs, walls
+			append(solids, move.solids)
+			append(elements, move.elements)
+			append(guards, move.guards)
+			append(hops, move.hops)
+			append(airs, move.airs)
+			if step.bar then
+				bars[move.hops[1]] = step.bar
 			end
 			if step.shaft then
-				walls += 2
+				walls += #move.solids - 2
 			end
-			if place(index + 1, move.exit) then
+			if place(index + 1, move.exit, move.body, move.shift) then
 				return true
 			end
-			for k = #solids, solidCount + 1, -1 do
-				solids[k] = nil
-			end
-			for k = #hops, hopCount + 1, -1 do
-				hops[k] = nil
-			end
-			for k = #airs, airCount + 1, -1 do
-				airs[k] = nil
-			end
+			trim(solids, solidCount)
+			trim(elements, elementCount)
+			trim(guards, guardCount)
+			trim(hops, hopCount)
+			trim(airs, airCount)
 			walls = wallCount
 		end
 		return false
 	end
 
-	if not place(1, start) then
+	if not place(1, start, start, STILL) then
 		return nil
 	end
-	return { elements = table.move(solids, fixed + 1, #solids, 1, {}), hops = withWalks(hops) }
+	return { elements = elements, hops = withWalks(hops, bars) }
 end
 
 -- Tries fresh plans until one gives a valid layout. The rises of a plan must add up to the

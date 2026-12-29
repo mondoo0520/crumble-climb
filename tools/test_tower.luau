@@ -1,10 +1,12 @@
 --!strict
 -- Tests for the pure tower logic. Run from the project folder: lune run tools/test_tower.luau
+-- The full run takes about 20 minutes. With section ids as arguments only those sections are
+-- tested, so they can run side by side; "none" skips the sections and runs everything else.
 
 local process = require("@lune/process")
 local harness = require("./harness")
 
-local SEEDS = 200
+local SEEDS = 500
 local VARIETY_SEEDS = 20
 local Vector3 = harness.Vector3
 local Config = harness.load("ReplicatedStorage/Shared/Config")
@@ -13,6 +15,11 @@ local Validator = harness.load("ServerScriptService/Server/Tower/Validator")
 local Planner = harness.load("ServerScriptService/Server/Tower/Planner")
 local SectionList = harness.load("ServerScriptService/Server/Tower/SectionList")
 local move = Config.Move
+local only: { [string]: boolean } = {}
+for _, id in process.args do
+	only[id] = true
+end
+local everything = next(only) == nil
 
 local passed, total, shown = 0, 0, 0
 local function check(ok: boolean, name: string)
@@ -81,7 +88,7 @@ local stepLow = Config.Tower.ExitStepLocal - Config.Tower.ExitStepSize / 2
 local stepHigh = Config.Tower.ExitStepLocal + Config.Tower.ExitStepSize / 2
 -- Samples a hop and tells whether a character one stud wide on each side touches the exit step.
 local function hitsStep(hop: any): boolean
-	local highest = hop.from.Y + math.min(Reach.maxRise(hop.kind, move), top - hop.from.Y) + Config.Tower.CharacterHeight
+	local highest = hop.from.Y + math.min(Reach.maxRise(hop.kind, move, hop.power), top - hop.from.Y) + Config.Tower.CharacterHeight
 	if highest <= stepLow.Y then
 		return false
 	end
@@ -93,8 +100,35 @@ local function hitsStep(hop: any): boolean
 	end
 	return false
 end
+-- Hops as they are really made: one that leaves a mover does so from the far end of its slide.
+local function settled(layout: any): { any }
+	local hops = {}
+	for i, hop in layout.hops do
+		hops[i] = hop
+		for _, e in layout.elements do
+			local d = hop.from - e.pos
+			if
+				hop.kind ~= "walk"
+				and e.kind == "platform"
+				and e.kinetic
+				and e.kinetic.type == "mover"
+				and math.abs(d.X) <= e.size.X / 2 + 0.01
+				and math.abs(d.Z) <= e.size.Z / 2 + 0.01
+				and math.abs(d.Y - e.size.Y / 2) <= 0.01
+			then
+				hops[i] = { from = hop.from + e.kinetic.offset, to = hop.to, kind = hop.kind, power = hop.power }
+			end
+		end
+	end
+	return hops
+end
 local summary: { string } = {}
 for _, section in SectionList do
+	if not everything and not only[section.Id] then
+		continue
+	end
+	local windows: { string } = {}
+	local spent, slowest = 0, 0
 	local means: { number } = {}
 	local fewest, most = math.huge, 0
 	local widths: { string } = {}
@@ -102,12 +136,30 @@ for _, section in SectionList do
 		local sum, count = 0, 0
 		local narrowest, widthSum, platforms = math.huge, 0, 0
 		local seen: { [string]: number } = {}
+		local tightest = math.huge
 		for seed = 1, SEEDS do
 			local label = `{section.Id} tier {tier} seed {seed}`
 			local ctx = context(tier, seed)
+			local began = os.clock()
 			local layout = section.layout(ctx)
+			local took = os.clock() - began
+			spent, slowest = spent + took, math.max(slowest, took)
 			local ok, problems = Validator.check(layout, ctx)
 			check(ok, `{label}: {table.concat(problems, "; ")}`)
+			if #layout.hops == 0 then
+				continue
+			end
+			check(#layout.elements <= Config.Validate.MaxElements, `{label}: {#layout.elements} elements`)
+			local window = Validator.timing(layout, ctx)
+			tightest = math.min(tightest, window)
+			local moves = false
+			for _, e in layout.elements do
+				moves = moves or e.kinetic ~= nil or e.kind == "hazard"
+			end
+			check(moves == (section.Moving == true), `{label}: Moving does not match its elements`)
+			check(not moves or window < math.huge, `{label}: nothing on the route depends on time`)
+			local first = layout.elements[1]
+			check(first.size.X >= Config.Sections.FirstWidth or section.Id == "Chimney", `{label}: narrow first platform`)
 			fewest, most = math.min(fewest, #layout.elements), math.max(most, #layout.elements)
 
 			for _, e in layout.elements do
@@ -119,7 +171,8 @@ for _, section in SectionList do
 				end
 			end
 			local clear, roomy = true, true
-			for _, hop in layout.hops do
+			local made = settled(layout)
+			for _, hop in made do
 				clear = clear and not hitsStep(hop)
 				roomy = roomy and hop.to.Y <= top
 				roomy = roomy and Reach.use(hop, move, top - hop.from.Y) <= Config.Validate.MaxUse
@@ -128,13 +181,18 @@ for _, section in SectionList do
 			check(roomy, `{label}: a hop lacks head room`)
 
 			local special, plain = 0, true
+			local kinds: { [string]: boolean } = {}
 			local base: any = nil
-			for i, hop in layout.hops do
+			for i, hop in made do
 				if hop.kind ~= "walk" then
 					sum += Reach.use(hop, move)
 					count += 1
 				end
 				local kind = hop.kind
+				kinds[kind] = true
+				if kind == "bounce" then
+					special += 1
+				end
 				if kind ~= "jump" and kind ~= "walk" then
 					plain = false
 				end
@@ -158,6 +216,8 @@ for _, section in SectionList do
 			end
 			if section.Tag == "basic" then
 				check(plain, `{label}: needs more than plain jumps`)
+			elseif section.Id == "Medley" then
+				check(kinds.double and kinds.dash and kinds.wall, `{label}: a move is missing`)
 			else
 				check(special > 0, `{label}: never needs its move`)
 			end
@@ -184,20 +244,27 @@ for _, section in SectionList do
 			end
 		end
 		means[tier] = sum / count
+		windows[tier] = if tightest < math.huge then string.format("%.2f", tightest) else "-"
+		check(tightest >= Config.Validate.MinWindow[tier], `{section.Id} tier {tier}: window {tightest}`)
 		widths[tier] = string.format("%.1f/%.1f", narrowest, widthSum / platforms)
 	end
 	check(means[3] > means[1], `{section.Id}: tier 3 is not harder than tier 1`)
 	table.insert(
 		summary,
-		string.format("%s: elements %d-%d, mean use %.3f / %.3f / %.3f, platform width min/mean by tier %s", section.Id, fewest, most, means[1], means[2], means[3], table.concat(widths, " "))
+		string.format("%s: elements %d-%d, mean use %.3f / %.3f / %.3f, platform width min/mean by tier %s, shortest window %s s, layout time mean %.0f max %.0f ms", section.Id, fewest, most, means[1], means[2], means[3], table.concat(widths, " "), table.concat(windows, " / "), spent / (3 * SEEDS) * 1000, slowest * 1000)
 	)
 end
 
 -- 6. Planner
 local tags: { [string]: string } = {}
+local moving: { [string]: boolean } = {}
+local picks: { [string]: number } = {}
 for _, section in SectionList do
 	tags[section.Id] = section.Tag
+	moving[section.Id] = section.Moving == true
+	picks[section.Id] = 0
 end
+check(#SectionList == 14, `{#SectionList} sections`)
 local function planText(plan: any): string
 	local parts = {}
 	for _, entry in plan do
@@ -213,19 +280,30 @@ for seed = 1, SEEDS do
 	check(#plan == 8, `plan {seed}: {#plan} floors`)
 	check(tags[plan[1].sectionId] == "basic", `plan {seed}: floor 1 is not basic`)
 	check(text == planText(Planner.plan(seed)), `plan {seed}: not repeatable`)
+	check(not moving[plan[1].sectionId], `plan {seed}: floor 1 moves`)
 	local clean, seeds = true, {}
+	local ids: { [string]: boolean } = {}
+	local has: { [string]: boolean } = {}
 	for i, entry in plan do
 		clean = clean and entry.tier == Config.Tower.TierByFloor[i] and not seeds[entry.seed]
-		clean = clean and (i == 1 or entry.sectionId ~= plan[i - 1].sectionId)
+		clean = clean and not ids[entry.sectionId]
+		ids[entry.sectionId] = true
+		has[tags[entry.sectionId]] = true
+		picks[entry.sectionId] += 1
+		check(tags[entry.sectionId] ~= "mixed" or i >= 5, `plan {seed}: mixed section on floor {i}`)
 		seeds[entry.seed] = true
 	end
 	check(clean, `plan {seed}: repeat, wrong tier or shared seed`)
+	check(has.double and has.dash and has.wall, `plan {seed}: a required tag is missing`)
 	if not plans[text] then
 		plans[text] = true
 		different += 1
 	end
 end
 check(different == SEEDS, `only {different} different plans`)
+for _, section in SectionList do
+	table.insert(summary, string.format("picked in %.0f%% of towers: %s", picks[section.Id] / SEEDS * 100, section.Id))
+end
 
 -- 7. Broken layouts must be caught
 local function caught(name: string, sectionIndex: number, expected: string, breakIt: (layout: any) -> ())
@@ -271,7 +349,7 @@ caught("low ceiling", 1, "element 3 blocks element 2", function(layout)
 	layout.elements[3].pos = layout.elements[2].pos + Vector3.new(0, 4, 0)
 end)
 caught("too many parts", 1, "limit is", function(layout)
-	for _ = 1, 101 do
+	for _ = 1, Config.Validate.MaxElements + 1 do
 		table.insert(layout.elements, layout.elements[1])
 	end
 end)
@@ -298,6 +376,84 @@ caught("jump under the ceiling", 1, "lacks head room", function(layout)
 	-- An easy jump in the open, but only one stud of room here.
 	local hop = layout.hops[3]
 	hop.from, hop.to = Vector3.new(0, top - 1, 0), Vector3.new(6, top - 1, 0)
+end)
+
+-- 8. Broken timing must be caught
+local index: { [string]: number } = {}
+for i, section in SectionList do
+	index[section.Id] = i
+end
+local function kinetics(layout: any, change: (e: any) -> ())
+	for _, e in layout.elements do
+		if e.kinetic then
+			change(e)
+		end
+	end
+end
+caught("pads gone too soon", index.VanishPads, "has a window of", function(layout)
+	kinetics(layout, function(e)
+		e.kinetic.on = 0.3
+	end)
+end)
+caught("beams nearly always on", index.LaserLane, "has a window of", function(layout)
+	kinetics(layout, function(e)
+		e.kinetic.on = 0.75
+	end)
+end)
+caught("beams that never go off", index.LaserLane, "can never be made", function(layout)
+	kinetics(layout, function(e)
+		e.kinetic = nil
+	end)
+end)
+caught("frantic bars", index.SpinBars, "hop", function(layout)
+	kinetics(layout, function(e)
+		e.kinetic.period = 1.5
+	end)
+end)
+caught("bars too high to jump", index.SpinBars, "can never be made", function(layout)
+	-- Tall bars that stand still across the middle of every way.
+	kinetics(layout, function(e)
+		e.size = Vector3.new(9, 9, 9)
+		e.pos += Vector3.new(0, 4, 0)
+	end)
+end)
+caught("bar on the start pad", index.SpinBars, "is a hazard on the start pad", function(layout)
+	kinetics(layout, function(e)
+		e.pos = Config.Tower.StartLocal + Vector3.new(0, 2, 0)
+	end)
+end)
+caught("still hazard on the goal", index.LaserLane, "is a hazard on the goal platform", function(layout)
+	table.insert(layout.elements, { kind = "hazard", shape = "box", pos = Config.Tower.GoalLocal + Vector3.new(4, 0.8, 4), size = Vector3.new(1, 0.3, 1) })
+end)
+do
+	-- The pads slide the other way, so the next platform is never near. Asked from the timing
+	-- check alone: the slide may also leave the floor, which would be reported first.
+	local ctx = context(2, 7)
+	local layout = SectionList[index.MovingPads].layout(ctx)
+	kinetics(layout, function(e)
+		e.kinetic.offset *= -1
+	end)
+	local _, problems = Validator.timing(layout, ctx)
+	check(string.find(table.concat(problems, "; "), "can never be made", 1, true) ~= nil, "slide out of reach: not caught")
+end
+caught("rider pushed out", index.MovingPads, "pushes its rider outside", function(layout)
+	kinetics(layout, function(e)
+		e.kinetic.offset = Vector3.new(23 - e.pos.X, 0, 0)
+	end)
+end)
+caught("odd periods", index.MovingPads, "does not share the cycle", function(layout)
+	local count = 0
+	kinetics(layout, function(e)
+		count += 1
+		e.kinetic.period += if count == 1 then 0.7 else 0
+	end)
+end)
+caught("wrong bounce power", index.BounceChain, "does not match its bouncer", function(layout)
+	for _, e in layout.elements do
+		if e.kind == "bouncer" then
+			e.power += 2
+		end
+	end
 end)
 
 for _, line in summary do

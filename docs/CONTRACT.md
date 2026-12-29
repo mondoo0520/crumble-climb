@@ -359,6 +359,20 @@ Movement.setEnabled(on: boolean): ()  -- used during round transitions
 - 테마: `Themes.count(): number`, `Themes.pick(seed): number`, `Themes.get(index, floor): Theme`(`Builder`의 `Theme` 형식 그대로), `Themes.lighting(index): {[string]: any}`(Lighting 속성 표). `Services.Tower`가 `build` 때 고르고 `Round` 폴더 속성 `Theme`(number)에 적는다. `Themes`가 없으면 지금 기본 색을 쓴다.
 - 남의 이동기 효과: 클라이언트가 자기 `Movement.Fired`를 `AbilityFx:FireServer(name, position, direction?)`로 보낸다. 서버(`Services.Effects`)는 이름, 간격, 위치(보낸 사람 캐릭터에서 20스터드 안)를 확인하고 다른 사람에게만 `FireClient(userId, name, position, direction)`로 돌린다. 겉모습은 받는 쪽이 보낸 사람의 `WT_Fx*` 속성으로 고른다 (빈 글자는 기본).
 
+### 11.1 M2에서 확정한 것 (2026-12-29, 리드 확인)
+
+- 층 모델 속성: `Index`, `SectionId`, `Tier`, `Attempts`, `State`(`"Ready"`, `"Warn"`, `"Collapsed"`).
+- `Tower.setPlan`으로 준 계획은 `nil`을 줄 때까지 다음 탑에도 계속 적용된다. 없는 id는 경고를 남기고 원래 계획을 쓴다.
+- `Shared.TowerGeometry`에 더 있는 함수: `floorIndex(y)`, `cycle(period, phase, t)`, `moverOffset(offset, period, phase, t)`, `moverVelocity(...)`, `spinnerVelocity(base, axis, period)`, `vanishLeft(period, on, phase, t)`. 움직임 식은 이 모듈에만 둔다.
+- 구간 생성기 (5.2 추가): 움직이는 발판 위의 hop 좌표는 offset 0 위치 기준이다. 구간 모듈은 `Moving` 필드로 움직임이 있는지 알린다. 한 구간 안의 주기는 가장 긴 주기를 나누어떨어지게 잡는다. 위험물은 수직으로만 세우고 봉은 Y축 회전만 한다. 모든 구간의 첫 발판은 폭 8 이상이다 (`Chimney`의 벽 차기 바닥판은 예외).
+- 검증기 (5.3 추가): `Validator.timing(layout, ctx)`는 가장 짧은 통과 창(초)과 문제 목록을 돌려준다. `Config.Validate.MinWindow`보다 짧으면 `check`가 실패한다.
+- 위험물: 서버가 세는 플레이어 속성 `WT_Hits`(라운드가 바뀌면 0). 숫자만 세고 판정에는 쓰지 않는다.
+- `Client.Controllers.Obstacles`: `Obstacles.Hit`(원래 위치, 층), `Obstacles.Bounced`(발판, 높이) 신호, `Obstacles.count()`는 `{kinetic, hazard, bouncer}`.
+- 테마: `Themes.name(index)`가 더 있다. 라운드 속성 `Theme`은 1~3이고 0은 조립기 기본색이다.
+- 효과 모양: 플레이어 속성 `WT_FxTrail`(이단 점프·벽 차기), `WT_FxDash`, `WT_FxLand`의 값이 `Effects.Styles`의 id다 (`default`, `soda_pop`, `gold_leaf`). 빈 값과 모르는 id는 기본 모양이다. 모양은 색·굵기·가루만 바꾸고 크기와 시간은 `Config.Effects`가 정한다.
+- 테스트 훅 (Studio 전용, 클라이언트): `Players.LocalPlayer.WT_ObstacleDebug:Invoke(op)`의 op는 `"state"`, `"carry"`, `"spin"`, `"hazard"`, `"bounce"`, `"vanish"`. `WT_FxDebug:Invoke(op, value)`의 op는 `"state"`, `"play"`(효과 이름), `"style"`(id), `"burst"`(개수).
+- 로컬 테스트: `lune run tools/test_tower.luau <구간 id>`로 구간 하나씩 돌린다 (`none`은 구간을 뺀 나머지). 한 번에 전부 돌리면 20분쯤 걸린다. `tools/test_geometry.luau`, `tools/test_themes.luau`가 새로 있다.
+
 ## 9. 결정 기록
 
 근거는 `docs/research/movement.md`와 `docs/research/server-authority.md`에 있다. 2026-12-29에 리드가 정했다.

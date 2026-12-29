@@ -62,6 +62,14 @@ Config.Validate = {
 	BodyRadius = 1, -- half the width of a character
 	PathRadius = 1.5, -- free width the generators keep on each side of a hop
 	WalkOver = 5, -- longer ways across a platform get their own walk hop (below ChainHorizontal)
+	MaxElements = 40, -- per layout: one tower stays near 400 parts
+	MinWindow = { 1.5, 1.1, 0.8 }, -- seconds per tier in which a timed hop can be started
+	MaxRestless = 2, -- landings in a row without a spot where a player can wait
+	Reaction = 0.25, -- seconds a player needs after landing before the next move
+	MinStay = 0.3, -- after that, the next move must stay possible for this long
+	HazardMargin = 0.4, -- extra room around a body when it passes a hazard
+	TimeStep = 0.05, -- seconds between samples of a cycle
+	PathStep = 1.5, -- studs between hazard checks along a hop
 }
 
 Config.Round = {
@@ -92,10 +100,224 @@ Config.AntiCheat = {
 }
 
 -- M2: each part keeps its numbers in its own table (owners in CONTRACT section 11).
-Config.Sections = {}
+-- Lists of three are per tier; { min, max } pairs are random ranges. Sizes in studs, times in seconds.
+-- Every layout is a mix of special steps and plain jumps (Path.mix) along a route (Path.route).
+Config.Sections = {
+	FirstWidth = 8, -- the first platform after the start pad is at least this wide on every tier
+	RequiredTags = { "double", "dash", "wall" }, -- every tower has at least one section of each
+	MixedFromFloor = 5, -- "mixed" sections only from this floor up
 
-Config.Obstacles = {}
+	SpinBars = {
+		Size = { { 8, 9 }, { 5.5, 7 }, { 4.5, 5.5 } },
+		Lead = 1, -- plain jumps before the first special step
+		Tail = 2, -- plain jumps at the end
+		JumpRise = 3.2, -- average height of the plain jumps
+		JumpJitter = 0.15,
+		SpiralRadius = { 13, 17 },
+		Turns = 1, -- extra full turns of the spiral
+		Lanes = { 3, 4 },
+		LaneReach = 16,
+		Count = { 2, 3, 3 }, -- discs with a bar
+		Rise = { 2.6, 3.4 },
+		DiscSize = { 9.5, 9, 8.5 }, -- wide enough to stand clear of the bar while it passes
+		Period = { 9, 7.5, 6.5 }, -- one full turn; the bar passes each spot twice
+		BarThickness = 0.8,
+		BarLift = 1, -- gap under the bar; its top stays far below a plain jump
+		BarOver = 1, -- how much longer than the disc the bar is
+		CrossStep = 2.5, -- shorter ways across the disc are walked, longer ones are jumped
+	},
+	VanishPads = {
+		Size = { { 8, 9 }, { 5.5, 7 }, { 4.5, 5.5 } },
+		Lead = 1,
+		Tail = 2,
+		JumpRise = 3.2,
+		JumpJitter = 0.15,
+		SpiralRadius = { 14, 18 },
+		Turns = 1,
+		Lanes = { 3, 4 },
+		LaneReach = 17,
+		Groups = { { 1, 1, 1 }, { 1, 2, 1 }, { 2, 2 } }, -- vanishing pads in a row
+		Rise = { 2.6, 3.3 },
+		Period = { 6, 5, 4.2 },
+		On = { 0.62, 0.6, 0.58 }, -- share of the period in which a pad is there
+		Follow = 0.7, -- in a row, the next pad comes this many seconds later
+	},
+	MovingPads = {
+		Size = { { 8, 9 }, { 5.5, 7 }, { 4.5, 5.5 } },
+		Lead = 1,
+		Tail = 2,
+		JumpRise = 3.2,
+		JumpJitter = 0.15,
+		SpiralRadius = { 13, 17 },
+		Turns = 1,
+		Lanes = { 3, 4 },
+		LaneReach = 16,
+		Count = { 2, 3, 3 },
+		Rise = { 2.4, 3.2 },
+		Travel = { { 5, 6 }, { 6, 8 }, { 8, 10 } }, -- how far a pad slides
+		Period = { 7, 6, 5 },
+	},
+	SweepBridge = {
+		Size = { { 8, 9 }, { 5.5, 7 }, { 4.5, 5.5 } },
+		Lead = 1,
+		Tail = 2,
+		JumpRise = 3.3,
+		JumpJitter = 0.15,
+		SpiralRadius = { 14, 18 },
+		Turns = 1,
+		Lanes = { 2, 3 },
+		LaneReach = 17,
+		Count = { 1, 2, 2 }, -- bridges
+		Rise = { 2.6, 3.4 },
+		Width = { 8, 6, 4.5 },
+		Bars = { 2, 2, 3 }, -- per bridge
+		Margin = 1.5, -- bridge before the first and after the last bar
+		Pocket = 5, -- safe bridge between two bars
+		BarLength = 2, -- along the bridge
+		BarThickness = 1,
+		BarHeight = 4,
+		BarLift = 0.5,
+		BarOver = 2.5, -- a bar ends its swing this far outside the bridge
+		Period = { 6, 4.8, 3.8 }, -- there and back
+	},
+	LongGap = {
+		Size = { { 8, 9 }, { 6, 7 }, { 4.5, 5.5 } },
+		Lead = 2,
+		LeadRise = { 3.8, 4.5 }, -- height of the lead jumps
+		Tail = 2,
+		JumpRise = 3.3,
+		JumpJitter = 0.15,
+		SpiralRadius = { 15, 18 },
+		Turns = 1,
+		Lanes = { 3, 4 },
+		LaneReach = 17,
+		Count = { 2, 3, 3 }, -- long gaps
+		Rise = { 1.5, 3.5 },
+	},
+	ClosingDoors = {
+		Size = { { 8, 9 }, { 6, 7 }, { 5, 5.5 } },
+		Lead = 2,
+		LeadRise = { 3.8, 4.5 },
+		Tail = 1,
+		JumpRise = 3.5,
+		JumpJitter = 0.12,
+		SpiralRadius = { 16, 19 },
+		Turns = 1,
+		Lanes = { 3, 5 },
+		LaneReach = 18,
+		Count = { 2, 2, 3 }, -- doorways
+		DoorOver = 1, -- a closed door is this much wider than the platforms, on each side
+		DoorHeight = 8,
+		DoorThickness = 1,
+		SlideTravel = 3.5, -- how far each half of a sliding door opens
+		LiftTravel = 8, -- how far a lifting door rises
+		Period = { 6.5, 5, 4 },
+	},
+	LaserLane = {
+		Size = { { 8, 9 }, { 6, 7 }, { 5, 5.5 } },
+		Lead = 2,
+		LeadRise = { 3.8, 4.5 },
+		Tail = 1,
+		JumpRise = 3.5,
+		JumpJitter = 0.12,
+		SpiralRadius = { 16, 19 },
+		Turns = 1,
+		Lanes = { 3, 5 },
+		LaneReach = 18,
+		Count = { 2, 2, 3 }, -- gaps with beams
+		Gates = { 1, 2, 2 }, -- rows of beams per gap
+		GateSpacing = 2.5, -- between two rows
+		GateLag = 0.1, -- the second row runs this share of the period later
+		BeamHeights = { 1.2, 3.2, 5.2 },
+		BeamThickness = 0.6,
+		BeamOver = 1.5, -- a beam is this much wider than the platforms, on each side
+		Period = { 5, 4, 3.2 },
+		On = { 0.5, 0.5, 0.5 }, -- share of the period in which a beam burns
+	},
+	ZigzagWalls = {
+		Size = { { 8, 9 }, { 6, 7 }, { 5, 6 } },
+		Lead = 1,
+		Tail = 2,
+		JumpRise = 3.1,
+		JumpJitter = 0.2,
+		SpiralRadius = { 13, 18 },
+		Turns = 0,
+		Lanes = { 2, 3 },
+		LaneReach = 16,
+		EntryRise = { 2.6, 3.4 },
+		LeadHeight = 4, -- first wall contact above the base
+		Kicks = { 3, 3, 4 },
+		KickRise = 4.4,
+		Stagger = { 1.5, 2, 2.5 }, -- each wall stands this much further along
+	},
+	BounceChain = {
+		Size = { { 8, 9 }, { 5.5, 7 }, { 4.5, 5.5 } },
+		Lead = 1,
+		Tail = 2,
+		JumpRise = 3,
+		JumpJitter = 0.15,
+		SpiralRadius = { 14, 18 },
+		Turns = 0,
+		Lanes = { 2, 3 },
+		LaneReach = 17,
+		Groups = { { 1, 1 }, { 2, 1 }, { 3 } }, -- bouncers in a row
+		BouncerSize = { 8, 6.5, 5 },
+		EntryRise = { 1, 2 },
+		Power = { 11, 13 }, -- launch height
+		BounceRise = { 4, 5.5 }, -- height gained by one bounce
+	},
+	Medley = {
+		Size = { { 8, 9 }, { 6, 7 }, { 5, 6 } },
+		Lead = 1,
+		Tail = 1,
+		JumpRise = 3.3,
+		JumpJitter = 0.15,
+		SpiralRadius = { 14, 18 },
+		Turns = 0,
+		Lanes = { 2, 3 },
+		LaneReach = 17,
+		DoubleRise = { 1.5, 3 },
+		EntryRise = { 2, 3 },
+		LeadHeight = 4.4,
+		Kicks = 2,
+		KickRise = 4.9,
+	},
+}
 
-Config.Effects = {}
+Config.Obstacles = {
+	FloorRange = 1, -- moving parts run on the player's floor and this many floors above and below
+	BlinkTime = 0.5, -- seconds of blinking before a vanish part goes
+	BlinkRate = 8, -- transparency flips per second while blinking
+	BlinkTransparency = 0.6,
+	HitBox = Vector3.new(1.6, 4.4, 1.2), -- body box checked against hazards, a bit smaller than the character
+	HitBoxDrop = 0.5, -- its center is this far below the root
+	HitIgnore = 1, -- seconds without hazard checks after a hit
+	BounceHeight = 20, -- height of a bouncer without its own power
+	BounceProbe = 0.6, -- how far below the feet a bouncer counts as stood on
+	BounceProbeLanded = 2.5, -- same in the frame after landing: a held jump may already have lifted off
+	BounceHold = 0.1, -- seconds the launch speed is enforced over the engine's own jump
+	BounceCooldown = 0.25,
+	BouncerCapShare = 0.6, -- light disc on top of a bouncer, share of its width
+	BouncerCapThickness = 0.1,
+}
+
+Config.Effects = {
+	MaxDistance = 150, -- effects of others farther than this from the camera are skipped
+	MaxLive = 32, -- effects shown at once; the oldest goes first
+	Pool = { Ring = 16, Band = 16, Dust = 24 }, -- built once at start, never grows
+	FeetOffset = 3, -- root center down to the soles
+	WallOffset = 1.4, -- root center to the kicked wall
+	LandMinSpeed = 60, -- falling speed for a landing puff (a plain jump lands at about 53)
+	Ring = { Time = 0.25, From = 0.8, To = 2.4, Width = 0.3 },
+	Denied = { Time = 0.15, From = 0.4, To = 0.9, Width = 0.12 },
+	Band = { Time = 0.28, Width = 0.9, Gap = 0.8 }, -- a body is 2 wide; Gap keeps the band off the back
+	Dust = { Time = 0.35, Speed = 6, WallCount = 6, LandCount = 8 },
+	Relay = {
+		Rate = 6, -- events per second and player
+		Burst = 8,
+		MaxOffset = 20, -- studs between the sent position and the sender's character
+		MaxDirection = 1.5, -- directions are unit vectors
+	},
+}
 
 return Config

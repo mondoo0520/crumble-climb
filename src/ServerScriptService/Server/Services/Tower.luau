@@ -2,8 +2,14 @@
 -- Owns Workspace.Tower: builds it from a seed, drops floors, answers position questions.
 -- The Round service drives it. Position checks are plain math, never Touched.
 
+local CollectionService = game:GetService("CollectionService")
+local Lighting = game:GetService("Lighting")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
-local Config = require(game:GetService("ReplicatedStorage").Shared.Config)
+local Config = require(ReplicatedStorage.Shared.Config)
+local Net = require(ReplicatedStorage.Shared.Net)
+local TowerGeometry = require(ReplicatedStorage.Shared.TowerGeometry)
 local Modules = script.Parent.Parent.Tower
 local Builder = require(Modules.Builder)
 local Planner = require(Modules.Planner)
@@ -19,6 +25,7 @@ local Tower = {}
 local current: Model? = nil
 local buildId = 0 -- grows with every build and clear, so an older build knows it is stale
 local states: { [number]: string } = {} -- per floor, nil while there is no such floor
+local planned: { string }? = nil -- section ids asked for with setPlan, from floor 1 up
 
 local sections: { [string]: SectionList.Section } = {}
 for _, section in SectionList do
@@ -29,8 +36,70 @@ end
 
 local origins: { CFrame } = {}
 for n = 1, SUMMIT do
-	origins[n] = CFrame.new(Config.Tower.Origin + Vector3.new(0, (n - 1) * Config.Tower.FloorHeight, 0))
-		* CFrame.Angles(0, ((n - 1) % 2) * math.pi, 0)
+	origins[n] = TowerGeometry.floorCFrame(n)
+end
+
+---- Theme ----
+
+type ThemeModule = {
+	pick: (seed: number) -> number,
+	get: (index: number, floor: number) -> Builder.Theme,
+	lighting: (index: number) -> { [string]: any },
+}
+
+local themes: ThemeModule? = nil
+local themeIndex = 0 -- 0: the builder's own colors
+
+local themeSource = Modules:FindFirstChild("Themes")
+if themeSource then
+	local ok, result = pcall(require :: any, themeSource)
+	if ok then
+		themes = result
+	else
+		warn(`[Tower] themes failed to load: {result}`)
+	end
+end
+
+local function themeFor(n: number): Builder.Theme
+	if themes and themeIndex > 0 then
+		local ok, theme = pcall(themes.get, themeIndex, n)
+		if ok and type(theme) == "table" then
+			return theme
+		end
+		warn(`[Tower] theme {themeIndex} has no floor {n}: {theme}`)
+	end
+	return Builder.defaultTheme(n)
+end
+
+local function chooseTheme(seed: number)
+	themeIndex = 0
+	if themes then
+		local ok, index = pcall(themes.pick, seed)
+		if ok and type(index) == "number" then
+			themeIndex = index
+		else
+			warn(`[Tower] no theme picked: {index}`)
+		end
+	end
+	if not RunService:IsRunning() then
+		return -- an Edit test must not change the place
+	end
+	Net.round():SetAttribute("Theme", themeIndex)
+	if themes and themeIndex > 0 then
+		local ok, look = pcall(themes.lighting, themeIndex)
+		if not ok or type(look) ~= "table" then
+			warn(`[Tower] no lighting for theme {themeIndex}: {look}`)
+			return
+		end
+		for property, value in look do
+			local set, err = pcall(function()
+				(Lighting :: any)[property] = value
+			end)
+			if not set then
+				warn(`[Tower] Lighting.{property}: {err}`)
+			end
+		end
+	end
 end
 
 ---- Building ----
@@ -67,6 +136,25 @@ local function layoutFor(entry: Planner.Entry): (Validator.Layout?, string, numb
 	return nil, Config.Validate.FallbackSection, attempts
 end
 
+-- Section ids for floor 1 and up, used by every build until setPlan(nil). Tiers and seeds stay as planned.
+function Tower.setPlan(ids: { string }?)
+	planned = if ids then table.clone(ids) else nil
+end
+
+local function planFor(seed: number): { Planner.Entry }
+	local plan = Planner.plan(seed)
+	if planned then
+		for n, id in planned do
+			if plan[n] and sections[id] then
+				plan[n].sectionId = id
+			else
+				warn(`[Tower] setPlan: no section {id} for floor {n}`)
+			end
+		end
+	end
+	return plan
+end
+
 function Tower.clear()
 	buildId += 1
 	table.clear(states)
@@ -84,12 +172,13 @@ function Tower.build(seed: number)
 	local model = Instance.new("Model")
 	model.Name = "Tower"
 	current = model
-	Builder.gate(model, origins[1], Builder.defaultTheme(1))
+	chooseTheme(seed)
+	Builder.gate(model, origins[1], themeFor(1))
 	model.Parent = Workspace
 
-	for n, entry in Planner.plan(seed) do
+	for n, entry in planFor(seed) do
 		local layout, sectionId, attempts = layoutFor(entry)
-		local theme = Builder.defaultTheme(n)
+		local theme = themeFor(n)
 		local floor = Instance.new("Model")
 		floor.Name = `Floor{n}`
 		Builder.fixed(floor, origins[n], theme, n > 1)
@@ -114,7 +203,7 @@ function Tower.build(seed: number)
 			return
 		end
 	end
-	Builder.summit(model, origins[SUMMIT], Builder.defaultTheme(SUMMIT))
+	Builder.summit(model, origins[SUMMIT], themeFor(SUMMIT))
 	states[SUMMIT] = "Ready"
 end
 
@@ -139,7 +228,7 @@ function Tower.setWarn(n: number)
 	end
 	states[n] = "Warn"
 	floor:SetAttribute("State", "Warn")
-	local look = Builder.defaultTheme(n).warn
+	local look = themeFor(n).warn
 	for _, part in floor:GetChildren() do
 		if part:IsA("BasePart") and (part.Name == "Plate" or part.Name == "Rim" or part.Name == "Post") then
 			Builder.paint(part, look)
@@ -166,8 +255,12 @@ function Tower.collapse(n: number)
 			part:Destroy()
 			continue
 		end
+		-- Falling pieces do nothing any more. Attributes go first: clients read K_Type when a tag goes.
 		for _, name in { "Hazard", "Bounce", "WallId", "K_Type" } do
-			part:SetAttribute(name, nil) -- falling pieces do nothing any more
+			part:SetAttribute(name, nil)
+		end
+		for _, tag in Builder.Tags do
+			CollectionService:RemoveTag(part, tag)
 		end
 		part.CanCollide = false
 		part.CanTouch = false
@@ -196,9 +289,7 @@ local function gone(n: number): boolean
 end
 
 function Tower.startCFrame(n: number): CFrame
-	local origin = origins[math.clamp(n, 1, SUMMIT)]
-	local at = Config.Tower.StartLocal + Vector3.new(0, Config.Tower.SpawnLift, 0)
-	return origin * CFrame.lookAt(at, Vector3.new(0, at.Y, at.Z))
+	return TowerGeometry.startCFrame(n)
 end
 
 function Tower.floorAt(pos: Vector3): number

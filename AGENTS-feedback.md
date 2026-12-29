@@ -36,3 +36,8 @@
 
 - 무슨 일: (1) `Humanoid.Jump = true`와 `Humanoid:Move`를 `PreSimulation`이나 `PostSimulation`에서 쓰면 무시됐다. `RenderStepped`나 `PreAnimation`에서는 먹고, `Humanoid:ChangeState(Jumping)`과 속도 쓰기는 언제든 먹는다. 하위 에이전트가 짠 점프 버퍼와 측정 훅이 이 때문에 안 돌았다. (2) 플레이 중 `PlayerScripts`에 `PlayerModule`이 없어 `WaitForChild("PlayerModule")`이 끝없이 기다렸고, 테스트 스크립트가 60초 타임아웃으로 죽었다. (3) `execute_luau`(Server)에서 서비스 모듈을 `require`하면 게임이 쓰는 것과 다른 사본이 와서 상태가 비어 있다.
 - 고칠 문장 (7절 엔진 주의나 3절 확인 방법에 추가): "코드로 캐릭터를 걷게 하거나 점프시킬 때 Humanoid 입력은 `RenderStepped`나 `PreAnimation`에서 쓴다. 물리 단계에서는 `ChangeState`와 속도만 쓴다." / "테스트 스크립트의 `WaitForChild`에는 늘 시간 제한을 준다. `PlayerModule`은 없을 수 있다." / "플레이 중 서버 상태는 테스트 훅이나 속성으로 읽는다. `execute_luau`에서 `require`한 모듈은 사본이라 상태가 없다."
+
+## 8. 3절·하위 에이전트: Edit의 모듈 캐시와 권한 창에서 멈춘 에이전트 (2026-12-29)
+
+- 무슨 일: (1) Edit에서 `require`는 고치기 전 모듈을 돌려줬다. 고친 직후 Edit에서 확인하면 옛 코드가 돈다. (2) 하위 에이전트 하나가 Bash 권한 요청 창에서 멈췄다. 리드도 다른 세션도 그 창에 답할 수 없어서 사용자가 누를 때까지 서 있었다. 리드가 멈추고 남은 일을 직접 했다.
+- 고칠 문장 (3절 확인 방법에 추가): "Edit에서 고친 모듈을 확인할 때는 `require` 대신 `loadstring(Source)`로 새로 읽는다." / (하위 에이전트 항목에 추가): "하위 에이전트가 권한 요청에서 멈췄다는 알림이 오면 사용자에게 한 번 알리고, 다른 파트가 끝날 때까지 안 풀리면 리드가 멈추고 남은 일을 직접 한다."

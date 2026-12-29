@@ -2,6 +2,7 @@
 -- Turns layouts and the fixed floor pieces into anchored parts.
 -- The whole look comes from the theme table, so a seasonal theme only has to swap that.
 
+local CollectionService = game:GetService("CollectionService")
 local Config = require(game:GetService("ReplicatedStorage").Shared.Config)
 local Validator = require(script.Parent.Validator)
 
@@ -43,6 +44,9 @@ local BELL = {
 local UPRIGHT = CFrame.Angles(0, 0, math.pi / 2) -- a Roblox cylinder lies along X
 
 local Builder = {}
+
+-- Clients find obstacle parts by these tags; the values are in the attributes.
+Builder.Tags = { Kinetic = "WT_Kinetic", Hazard = "WT_Hazard", Bounce = "WT_Bounce" }
 
 local function surface(h: number, s: number, v: number, material: Enum.Material, transparency: number?): Surface
 	return { color = Color3.fromHSV(h, s, v), material = material, transparency = transparency }
@@ -112,6 +116,20 @@ local function marker(parent: Instance, name: string, origin: CFrame, pos: Vecto
 	part.CastShadow = false
 end
 
+-- A light disc on top, so a bouncer reads as a trampoline and not as a platform.
+local function bouncerCap(parent: Instance, frame: CFrame, size: Vector3, look: Surface)
+	local cfg = Config.Obstacles
+	local width = math.min(size.X, size.Z) * cfg.BouncerCapShare
+	local thick = cfg.BouncerCapThickness
+	local light: Surface = { color = look.color:Lerp(Color3.new(1, 1, 1), 0.7), material = look.material }
+	local at = frame * CFrame.new(0, size.Y / 2, 0) -- half sunk, so only half its thickness shows
+	local cap = spawnPart(parent, "BouncerCap", at, Vector3.new(width, thick, width), "cylinder", light)
+	cap.CanCollide = false
+	cap.CanTouch = false
+	cap.CanQuery = false
+	cap.CastShadow = false
+end
+
 function Builder.build(layout: Validator.Layout, floorModel: Model, floorCFrame: CFrame, theme: Theme)
 	local looks: { [string]: Surface } = {
 		platform = theme.platform,
@@ -125,15 +143,24 @@ function Builder.build(layout: Validator.Layout, floorModel: Model, floorCFrame:
 		local look = assert(looks[e.kind], `unknown element kind {e.kind}`)
 		local rot = e.rot or Vector3.zero
 		local turn = CFrame.Angles(math.rad(rot.X), math.rad(rot.Y), math.rad(rot.Z))
-		local part = spawnPart(floorModel, names[e.kind], floorCFrame * CFrame.new(e.pos) * turn, e.size, e.shape, look)
+		local frame = floorCFrame * CFrame.new(e.pos) * turn
+		local part = spawnPart(floorModel, names[e.kind], frame, e.size, e.shape, look)
 
 		if e.kind == "wall" then
 			part:SetAttribute("WallId", e.wallId)
 		elseif e.kind == "hazard" then
 			part:SetAttribute("Hazard", true)
+			part.Material = Enum.Material.Neon -- always self-lit, whatever the theme says
 			part.CanCollide = false -- the client sends the player back; nobody stands on a hazard
+			part.CanTouch = false
+			part.CastShadow = false
+			CollectionService:AddTag(part, Builder.Tags.Hazard)
 		elseif e.kind == "bouncer" then
-			part:SetAttribute("Bounce", e.power)
+			part:SetAttribute("Bounce", e.power or Config.Obstacles.BounceHeight)
+			CollectionService:AddTag(part, Builder.Tags.Bounce)
+			if not e.kinetic then -- a moving bouncer would leave its cap behind
+				bouncerCap(floorModel, frame, e.size, look)
+			end
 		end
 
 		-- K_* values are in world space, except K_Axis, which is in the space of K_Base.
@@ -151,6 +178,7 @@ function Builder.build(layout: Validator.Layout, floorModel: Model, floorCFrame:
 				local axis = if e.shape == "cylinder" then UPRIGHT:VectorToObjectSpace(k.axis) else k.axis
 				part:SetAttribute("K_Axis", axis)
 			end
+			CollectionService:AddTag(part, Builder.Tags.Kinetic)
 		end
 	end
 end

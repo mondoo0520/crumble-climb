@@ -1,5 +1,7 @@
 --!strict
 -- Picks which section, tier and seed each floor gets. Same seed, same plan.
+-- No section repeats. Floor 1 stands still, "mixed" sections stay high up, and every tower
+-- has each of Config.Sections.RequiredTags.
 
 local Config = require(game:GetService("ReplicatedStorage").Shared.Config)
 local SectionList = require(script.Parent.SectionList)
@@ -23,23 +25,38 @@ function Planner.plan(seed: number): { Entry }
 		roll()
 	end
 
-	local tower = Config.Tower
-	local unique = #SectionList >= tower.Floors -- enough sections to never repeat one
+	local tower, rules = Config.Tower, Config.Sections
 	local used: { [string]: boolean } = {}
-	local previous = ""
-	local plan: { Entry } = {}
-	for floor = 1, tower.Floors do
+	local picked: { [number]: string } = {}
+	-- Gives a floor a random unused section, with a certain tag if one is named.
+	local function pick(floor: number, tag: string?)
 		local pool: { string } = {}
 		for _, section in SectionList do
-			local fresh = if unique then not used[section.Id] else section.Id ~= previous
-			if fresh and (floor > 1 or section.Tag == tower.FirstFloorTag) then
+			local fits = if tag then section.Tag == tag else section.Tag ~= "mixed" or floor >= rules.MixedFromFloor
+			if fits and not used[section.Id] and (floor > 1 or not section.Moving) then
 				table.insert(pool, section.Id)
 			end
 		end
 		local id = pool[roll() % #pool + 1]
 		used[id] = true
-		previous = id
-		table.insert(plan, { sectionId = id, tier = tower.TierByFloor[floor], seed = roll() })
+		picked[floor] = id
+	end
+
+	pick(1, tower.FirstFloorTag)
+	local open: { number } = {}
+	for floor = 2, tower.Floors do
+		table.insert(open, floor)
+	end
+	for _, tag in rules.RequiredTags do
+		pick(table.remove(open, roll() % #open + 1) :: number, tag)
+	end
+	for _, floor in open do
+		pick(floor)
+	end
+
+	local plan: { Entry } = {}
+	for floor = 1, tower.Floors do
+		plan[floor] = { sectionId = picked[floor], tier = tower.TierByFloor[floor], seed = roll() }
 	end
 	return plan
 end
