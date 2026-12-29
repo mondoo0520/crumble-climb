@@ -554,7 +554,7 @@ Config.Looks = {
 		Along = { -14, 14, -7, 7, 0 }, -- tried places along an outer side, from its middle
 		Clear = 10, -- platforms whose underside is below this height count as next to a prop
 		Camera = 12.5, -- the camera stands this far behind a character on the start pad
-		Gap = 0.2, -- between the rim and the prop
+		Gap = 0.1, -- between the rim and the prop; with 0.2 the floor 1 prop touched the glass wall
 		Shelf = { Share = 0.7, Thick = 1 }, -- bracket under a prop, as a share of the prop's footprint
 	},
 	Flag = { Out = 0.9, Drop = 1, Along = -1 }, -- foot of the goal flag: past the platform's outer edge, level with its underside

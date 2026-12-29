@@ -47,7 +47,7 @@ local DECOR: { { any } } = {
 	{ "Lamp", 44, -68, 0 },
 	{ "Tree", -54, -33, 0, 1 },
 	{ "Tree", 64, -34, 40, 2 },
-	{ "Tree", 24, -68, 80, 1 },
+	{ "Tree", 24, -66.5, 80, 1 }, -- its crown is 7.6 wide: clear of the fence behind it
 	{ "Tree", 65, -67, 10, 2 },
 	{ "Rings", 28, -36, 0 },
 	{ "Letters", -14, -68.5, 0 },
