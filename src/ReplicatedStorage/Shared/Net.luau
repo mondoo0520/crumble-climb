@@ -22,6 +22,9 @@ local REMOTES = {
 	"Attendance",
 	"AttendanceResult",
 	"Settings",
+	-- M4 (CONTRACT section 13)
+	"Boards",
+	"Bell",
 }
 
 local isServer = RunService:IsServer()

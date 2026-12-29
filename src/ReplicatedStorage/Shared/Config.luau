@@ -404,4 +404,9 @@ Config.Ui = {
 	},
 }
 
+-- M4: owners in CONTRACT section 13. Each part fills its own table.
+Config.Lobby = {}
+Config.Boards = {}
+Config.Sound = {}
+
 return Config

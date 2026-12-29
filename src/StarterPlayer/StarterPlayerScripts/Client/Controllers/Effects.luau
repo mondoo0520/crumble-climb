@@ -166,6 +166,16 @@ function Effects.preview(name: string, styleId: string): boolean
 	return true
 end
 
+-- Plaza displays: plays one effect with the given look at a place in the world, tied to no character.
+function Effects.playAt(name: string, styleId: string, position: Vector3, direction: Vector3?): boolean
+	local target = renderer
+	if not target or not SLOTS[name] then
+		return false
+	end
+	target.play(name, Styles.get(styleId), position, direction, nil, os.clock())
+	return true
+end
+
 function Effects.init()
 	renderer = Renderer.new(Workspace)
 end

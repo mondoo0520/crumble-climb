@@ -509,6 +509,43 @@ Shop.debug.equip(player, id: string): (boolean, string)
 - 상단 띠는 화면 픽셀로 `Config.Ui.Strip.MaxHeight`(48)를 넘지 않는다. 큰 화면에서는 `Strip.fit(scale)`이 띠에만 줄이는 배율을 건다.
 - 화면 방향은 `StarterGui.ScreenOrientation = LandscapeSensor`다.
 
+## 13. M4 분담과 추가 약속 (광장·순위·소리·마감)
+
+하위 에이전트는 셸 명령을 돌리지 않는다. 생성 도구(`generate_mesh` 등), 에셋 검색과 넣기(`search_asset`, `insert_asset`), 플레이, 저장도 리드가 한다. 에이전트는 파일과 Studio(Edit) 스크립트만 쓴다.
+
+| 파트 | 맡는 경로 | 하는 일 |
+|---|---|---|
+| J 광장 | `Server.Services.Lobby`, `Server.Lobby.*`, `Client.Controllers.Plaza`, `Config.Lobby`, `tools/test_lobby.luau` | 광장을 코드로 짓는다: 출발 자리, 탑 입구 길, 연습 코스, 상점 가판대, 입어 보기 자리(진열 마네킹), 도장대, 순위판 자리 2개, 시상대 3개 |
+| K 순위·초대 | `Server.Services.Leaderboard`, `Server.Data.BoardMath`, `Client.Controllers.Boards`, `HUD.Invite`(와 `HUD.Menu`, `HUD.Result`의 최소 수정), `Config.Boards`, `tools/test_boards.luau` | 순위 저장소 2개, `leaderstats`, 광장 순위판 그리기, 시상대, 친구 초대 버튼 |
+| L 소리 | `Client.Controllers.Sound`, `Shared.Defs.Sounds`, `Config.Sound`, `HUD.UiKit`의 누름 신호 한 줄 | Audio API로 이동기, 층 통과, 무너짐 경고, 완등 종, UI, 음악. 음량은 설정 값 |
+| 리드 | `Net`, `Main` 둘, `Config`의 다른 표, `Services.Round`, `Services.Debug`, `Client.Controllers.Effects`, `ServerStorage.Templates`, 에셋 id 채우기 | 약속, 연결, 소품 생성, 소리 id, 플레이 테스트, 성능 수치, 코드 점검 처리 |
+
+### 13.1 광장 (J)
+
+- 광장은 서버가 시작할 때 `Workspace.Lobby` 아래에 코드로 짓는다. 이미 있는 `SpawnLocation`은 그대로 쓴다. 자리와 치수는 순수 모듈 `Server.Lobby.Layout`에서 나오고 Lune으로 검사한다.
+- 예산: 광장 인스턴스 900개 이하, 광원 24개 이하. 탑이 서는 자리(48×48)와 그 위는 비운다.
+- 눈에 띄는 소품(가판대, 도장대, 순위판 틀, 입구 문)은 `ServerStorage.Templates`에 같은 이름의 모델이 있으면 그것을 복제해 놓고, 없으면 임시 파트로 짓는다. 리드가 생성 도구로 만든 모델을 그 이름으로 넣는다: `Stall`, `StampStand`, `BoardFrame`, `Gate`.
+- 클라이언트가 찾는 표시 (`CollectionService` 태그): `WT_Stall`(상점), `WT_StampStand`(출석), `WT_Display`(진열 마네킹 자리), `WT_Board`(속성 `Board` = `"finishes"` 또는 `"weekly"`), `WT_Pedestal`(속성 `Rank` 1~3). 가판대와 도장대에는 `ProximityPrompt`가 있고, `Client.Controllers.Plaza`가 누름을 받아 `HUD.open("Shop")`, `HUD.open("Attendance")`를 부른다.
+- 진열 마네킹: 상점의 치장을 몇 초마다 바꿔 가며 그 효과를 보여 주고 이름과 가격을 적는다. 효과는 `Effects.playAt(name, styleId, position, direction)`(리드가 더한다)으로 그린다. 구매 글자나 구매 창은 없다. 가판대의 누름만 상점을 연다.
+- 연습 코스: 길 옆에 세 구간(이단 점프 틈, 대시 틈, 벽 차기 굴뚝)을 20초 분량으로 둔다. 안 지나가도 탑에 갈 수 있다. 거리와 높이는 `Shared.Reach`로 닿는지 검사한다.
+
+### 13.2 순위와 초대 (K)
+
+- 저장소: `OrderedDataStore` `Board_Finishes`(값은 누적 완등 수)와 `Board_Weekly_<주 번호>`(값은 그 주에 통과한 층 수). 키는 `tostring(UserId)`다. Studio에 API 접근이 없으면 메모리로 돈다.
+- 쓰기는 판이 끝날 때(`Round.Ended`) 참가자만, 그리고 나갈 때 한다. 읽기는 판마다 60초에 한 번 위에서 10명씩이다. 이름은 캐시한다.
+- `Boards` 리모트 (서버 → 클라이언트): `{ finishes = { { userId, name, value } ... }, weekly = { ... }, week = n }`. 접속 때와 바뀔 때 보낸다.
+- `leaderstats`: `완등`, `이번 주 층`. Roblox 플레이어 목록의 전체·친구 순위는 사용자가 게시한 뒤 Creator Hub에서 `Board_Finishes`를 등록해야 켜진다.
+- 시상대(`WT_Pedestal`): 완등 순위 1~3등의 이름을 적고, 그 사람이 서버에 있으면 장착한 꼬리 효과를 가끔 보여 준다.
+- 초대: 광장 메뉴와 결과 창의 "초대" 버튼이 `SocialService:PromptGameInvite`를 부른다. `CanSendGameInviteAsync`가 거짓이면 버튼을 만들지 않는다.
+
+### 13.3 소리 (L)
+
+- Audio API만 쓴다 (`AudioPlayer`, `Wire`, `AudioDeviceOutput`, `AudioEmitter`, `AudioListener`). `Sound` 인스턴스는 쓰지 않는다.
+- `Shared.Defs.Sounds`는 줄마다 `{ key, id, volume, kind = "sfx" | "music", loop? }`를 가진 배열이다. `id`가 0인 줄은 소리 없이 넘어간다. 에이전트는 0으로 두고 필요한 소리를 글로 적어 내며, 리드가 Creator Store에서 찾아 id를 채운다.
+- 음량은 `Profile.get().settings.sound`와 `.music`에서 읽고 `Profile.Changed`의 `"settings"`, `"sync"`에 맞춘다.
+- 완등 종: 리드가 더하는 `Bell` 리모트 (서버 → 모두, `(userId, bellId)`)가 오면 그 종 치장의 소리를 낸다. `bellId`가 빈 글자면 기본 종이다.
+- 남의 이동기 소리는 `AbilityFx`가 올 때 그 자리에서 3D로 내고 동시에 8개를 넘기지 않는다. 자기 이동기 소리는 `Movement`의 신호를 듣는다.
+
 ## 9. 결정 기록
 
 근거는 `docs/research/movement.md`와 `docs/research/server-authority.md`에 있다. 2026-12-29에 리드가 정했다.

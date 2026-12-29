@@ -3,7 +3,7 @@
 
 local Controllers = script.Parent:WaitForChild("Controllers")
 
-local ORDER = { "Profile", "Movement", "Obstacles", "Effects", "HUD" }
+local ORDER = { "Profile", "Movement", "Obstacles", "Effects", "Sound", "HUD", "Plaza", "Boards" }
 
 type Controller = { init: (() -> ())?, start: (() -> ())? }
 

@@ -216,6 +216,9 @@ local function finish(id: number, player: Player?, place: number)
 		if place > 0 then
 			local coins, bonus = Reward.finish(player, place)
 			State.credit(state, id, coins, bonus)
+			-- Everybody hears who rang the bell, with the bell that player has equipped.
+			local bell = player:GetAttribute("WT_FxBell")
+			Net.get("Bell"):FireAllClients(player.UserId, if type(bell) == "string" then bell else "")
 		end
 		Net.get("Notice"):FireClient(player, "Finish", place)
 	elseif place > 0 then
