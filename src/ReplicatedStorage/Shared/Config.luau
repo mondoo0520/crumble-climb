@@ -91,4 +91,11 @@ Config.AntiCheat = {
 	HazardHitInterval = 0.5,
 }
 
+-- M2: each part keeps its numbers in its own table (owners in CONTRACT section 11).
+Config.Sections = {}
+
+Config.Obstacles = {}
+
+Config.Effects = {}
+
 return Config

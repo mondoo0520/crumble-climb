@@ -341,6 +341,24 @@ Movement.setEnabled(on: boolean): ()  -- used during round transitions
 | D UI (M3) | 상점 탭(꼬리, 대시, 착지, 종소리, 묶음·패스), 결과 창 맨 아래 한 줄, 코인 표시. 코인은 위 가운데 띠 안에 둔다 (임시 HUD도 같은 자리). 오른쪽 위는 Roblox 플레이어 목록 자리라 쓰지 않는다 |
 | E 광장 (M4) | 탑 입구로 가는 길 옆 상점 가판대와 입어 보기 자리. 임시 광장에서는 그 자리를 비워 둔다 |
 
+## 11. M2 분담과 추가 약속
+
+| 파트 | 가진 경로 (여기만 고친다) |
+|---|---|
+| D 구간 | `Server.Tower.Sections.*`, `Tower.Validator`, `Tower.Path`, `Tower.Planner`, `Tower.SectionList`, `Shared.Reach`, `tools/test_tower.luau`, `Config.Sections`, `Config.Validate` |
+| E 장애물 | `Server.Tower.Builder`, `Server.Services.Tower`, `Server.Services.Hazard`(새로), `Client.Controllers.Obstacles`, `Shared.TowerGeometry`(새로), `Config.Obstacles` |
+| F 효과·테마 | `Server.Tower.Themes`(새로), `Server.Services.Effects`(새로), `Client.Controllers.Effects`(새로), `Config.Effects` |
+
+- `Config`의 다른 표, `Net`, `Main`, 남의 경로는 고치지 않는다. `Main`의 순서 표와 `Net`의 `AbilityFx`는 리드가 이미 넣었다.
+- 구간 14종 (PLAN 5.3): 기존 4종에 회전 막대 `SpinBars`, 사라지는 발판 `VanishPads`, 움직이는 발판 `MovingPads`, 좁은 다리와 쓸어가는 봉 `SweepBridge`, 긴 틈 `LongGap`, 닫히는 문 `ClosingDoors`, 레이저 사이 `LaserLane`, 지그재그 벽 `ZigzagWalls`, 튕김 발판 연쇄 `BounceChain`, 세 이동기 종합 `Medley`를 더한다. 요소 형식은 5.2절 그대로다 (`kind`, `kinetic`, `power`, `wallId`).
+- 움직임 계산은 5.4절의 식 하나를 서버 검증기(D)와 클라이언트(E)가 같이 쓴다. 식은 `Shared.TowerGeometry`에 순수 함수로 둔다: `TowerGeometry.floorCFrame(n)`, `startCFrame(n)`, `kineticCFrame(type, base, offset, axis, period, phase, on, t)`, `vanishOn(period, on, phase, t)`. E가 만들고 D의 Lune 테스트도 이것을 부른다 (D는 E가 만들기 전까지 같은 식을 테스트 안에 두고, 리드가 합칠 때 하나로 맞춘다).
+- 태그 (`CollectionService`): 움직이는 파트 `WT_Kinetic`, 위험물 `WT_Hazard`, 튕김 발판 `WT_Bounce`. 속성은 4절 그대로 (`K_*`, `Hazard`, `Bounce`). 스트리밍으로 파트가 들어오고 나가도 클라이언트가 태그 신호로 따라간다.
+- 움직이는 발판 위의 캐릭터는 같이 실려 가야 한다. 클라이언트가 고정 파트의 CFrame을 쓰면서 그 순간 속도(`AssemblyLinearVelocity`, 회전은 `AssemblyAngularVelocity`)도 써 준다. 플레이에서 리드가 확인한다.
+- 위험물: 클라이언트가 자기 캐릭터만 검사해서 닿으면 `WT_Current` 층의 시작 발판으로 바로 옮기고 `HazardHit`를 보낸다. 서버(`Services.Hazard`)는 0.5초에 1회로 제한해 세기만 한다.
+- `Tower.setPlan(ids: {string}?)`: 다음 `build`의 1층부터 구간 id를 지정한다 (`nil`이면 해제). 테스트 훅 `"plan"`이 쓴다.
+- 테마: `Themes.count(): number`, `Themes.pick(seed): number`, `Themes.get(index, floor): Theme`(`Builder`의 `Theme` 형식 그대로), `Themes.lighting(index): {[string]: any}`(Lighting 속성 표). `Services.Tower`가 `build` 때 고르고 `Round` 폴더 속성 `Theme`(number)에 적는다. `Themes`가 없으면 지금 기본 색을 쓴다.
+- 남의 이동기 효과: 클라이언트가 자기 `Movement.Fired`를 `AbilityFx:FireServer(name, position, direction?)`로 보낸다. 서버(`Services.Effects`)는 이름, 간격, 위치(보낸 사람 캐릭터에서 20스터드 안)를 확인하고 다른 사람에게만 `FireClient(userId, name, position, direction)`로 돌린다. 겉모습은 받는 쪽이 보낸 사람의 `WT_Fx*` 속성으로 고른다 (빈 글자는 기본).
+
 ## 9. 결정 기록
 
 근거는 `docs/research/movement.md`와 `docs/research/server-authority.md`에 있다. 2026-12-29에 리드가 정했다.

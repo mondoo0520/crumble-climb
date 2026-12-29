@@ -3,7 +3,7 @@
 
 local Services = script.Parent:WaitForChild("Services")
 
-local ORDER = { "Movement", "Tower", "Reward", "Round", "Debug" }
+local ORDER = { "Movement", "Tower", "Reward", "Round", "Hazard", "Effects", "Debug" }
 
 type Service = { init: (() -> ())?, start: (() -> ())? }
 
