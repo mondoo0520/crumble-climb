@@ -140,7 +140,7 @@ Config.AntiCheat = { MinFloorSeconds = 3 }
 | 이름 | 방향 | 인자 | 뜻 |
 |---|---|---|---|
 | `FloorCleared` | 서버→클라 | `floor: number, coins: number` | 층 통과 연출용 |
-| `Notice` | 서버→클라 | `code: string, a: any?, b: any?` | `"Ghost"`, `"Finish"`, `"RoundStart"` 등 |
+| `Notice` | 서버→클라 | `code: string, a: any?, b: any?` | `"RoundStart"`, `"Warn"`(a=층), `"Collapse"`(a=층), `"Ghost"`, `"Finish"`(a=순위, 유령은 0), `"Speedup"`(a=새 간격 초, b=처음 간격 대비 배율) |
 | `RoundResult` | 서버→클라 | `rows: {{userId, name, floor, place, coins, bonus, ghost}}` | 결과 표. `coins`는 합계, `bonus`는 배수로 더 받은 몫 |
 | `HazardHit` | 클라→서버 | 없음 | 위험물에 닿아 클라이언트가 자기 캐릭터를 층 시작 발판으로 이미 옮겼다는 알림 (통계용). 0.5초에 1회 제한. M2부터 쓴다 |
 
@@ -236,7 +236,8 @@ Round.forcePhase(phase: string): ()         -- debug only
 - 층 통과: 위치가 `Tower.inGoal(WT_Current, pos)`이고 이 층에 들어선 지 `MinFloorSeconds`가 지났을 때만 인정한다. 인정하면 `WT_Floor`, `WT_Current`를 올리고 코인을 준다. 한 번에 한 층만 오른다.
 - 떨어짐: 캐릭터가 도전 중인 층 바닥보다 `FallMargin`(8스터드) 넘게 아래로 가면(구멍으로 떨어진 것은 6스터드라 제외) 그 층의 `startCFrame`으로 옮긴다.
 - 무너짐: `FirstCollapse` 뒤 1층, 그 뒤 `CollapseInterval`마다 한 층. `CollapseWarn`초 전에 `setWarn`. 누가 완등할 때마다 남은 간격에 `FinishSpeedup`을 곱한다 (최소 `MinInterval`).
-- 유령: 층 `k`가 무너질 때 `WT_Current <= k`이고 완등하지 않은 사람은 `WT_Ghost = true`, `WT_Current = k+1`이 되고 그 층 시작 발판으로 옮겨진다. 첫 무너짐 뒤에 들어온 사람도 같다.
+- 유령: 층 `k`가 무너질 때 `WT_Current <= k`이고 완등하지 않은 사람은 `WT_Ghost = true`, `WT_Current = k+1`이 된다. 그중 **이번 라운드에 탑에 들어온 적이 있는 사람만** 그 층 시작 발판으로 옮긴다. 광장에 있는 사람은 옮기지 않는다 (상점을 보거나 쉬는 사람을 끌고 가지 않는다). 첫 무너짐 뒤에 접속한 사람도 유령이고 광장에 그대로 둔다.
+- 늦은 입장: 1층이 무너진 뒤에는 걸어 들어갈 입구가 없다. 탑에 들어온 적이 없는 사람이 1층이 있던 자리(탑 바닥 48×48, 바닥에서 높이 `FloorHeight`까지)에 들어서면 `Tower.startCFrame(WT_Current)`로 올려 보내고 들어온 것으로 친다.
 - 완등: `Tower.inSummit(pos)`이고 `WT_Current == 9`일 때. 유령이 아니면 `WT_Place`를 매기고 보상을 준다. 유령은 알림만 준다.
 - 끝: 8층이 무너졌거나, 접속한 사람이 모두 완등했을 때.
 - 캐릭터가 다시 생기면(리셋) Active 중에는 도전 중인 층의 시작 발판으로 옮긴다.
@@ -279,10 +280,13 @@ Abilities.wallKickVelocity(move): (number, number)   -- horizontal speed, vertic
 - 입력은 Input Action System으로 받는다. 대시는 `InputAction` 하나에 키보드 왼쪽 Shift, 패드 X, 자체 터치 버튼(44px 이상, `UIButton`) 바인딩을 둔다. 점프는 내장 점프 입력을 읽는다. 정확한 방법은 A가 `rbx-input-action-system` 스킬을 열어 정한다.
 - 바깥에 알리는 것 (효과, 소리, HUD가 쓴다):
 ```lua
-Movement.Fired: Signal (name: "DoubleJump" | "Dash" | "DashEnd" | "WallKick" | "Land", info: {position: Vector3, direction: Vector3?})
+Movement.Fired: Signal (name: "DoubleJump" | "Dash" | "DashEnd" | "WallKick" | "Land" | "Denied", info: {position: Vector3, direction: Vector3?, reason: string?})
 Movement.dashReadyAt(): number        -- os.clock() time when dash is ready again
+Movement.canDash(): boolean           -- false while cooling down or when the air dash is used up
+Movement.canAirJump(): boolean        -- false on the ground or when the air jump is used up
 Movement.setEnabled(on: boolean): ()  -- used during round transitions
 ```
+- `"Denied"`는 쓸 수 없을 때 눌렀다는 신호다 (`reason`: `"cooldown"`, `"air"`, `"disabled"`). HUD가 버튼을 흔들거나 소리를 낼 때 쓴다. 충전 상태는 늘 화면에 보여야 한다 (영상 메모: 충전 표시가 없으면 처음 하는 사람이 오래 헷갈린다).
 - 다른 플레이어의 이동기 효과를 보여 주는 것은 M2에서 정한다 (M1은 자기 것만).
 
 ## 7. 테스트 훅
@@ -321,7 +325,7 @@ Movement.setEnabled(on: boolean): ()  -- used during round transitions
 | B 탑 | `Builder`의 `theme` 인자로 계절·행사 테마를 갈아 끼운다. 정상의 종은 친 사람의 `WT_FxBell`을 쓸 자리다 |
 | C 라운드·보상 | 코인은 `Reward.grant` 한곳에서만 더하고 배수는 거기서만 곱한다. 결과 행에 `coins`와 `bonus`를 나눠 담는다 (결과 창의 "2배였다면" 한 줄이 쓴다) |
 | C 데이터 (M3) | 저장 스키마: 코인, 가진 치장, 장착, 처리한 영수증 id. 상품 표 `Shared.Defs.Products` (`id = 0`이면 꺼짐). `ProcessReceipt`는 같은 영수증을 두 번 주지 않는다 |
-| D UI (M3) | 상점 탭(꼬리, 대시, 착지, 종소리, 묶음·패스), 결과 창 맨 아래 한 줄, 코인 표시. 임시 HUD도 코인 표시는 오른쪽 위 구석에 둔다 (나중 자리와 같다) |
+| D UI (M3) | 상점 탭(꼬리, 대시, 착지, 종소리, 묶음·패스), 결과 창 맨 아래 한 줄, 코인 표시. 코인은 위 가운데 띠 안에 둔다 (임시 HUD도 같은 자리). 오른쪽 위는 Roblox 플레이어 목록 자리라 쓰지 않는다 |
 | E 광장 (M4) | 탑 입구로 가는 길 옆 상점 가판대와 입어 보기 자리. 임시 광장에서는 그 자리를 비워 둔다 |
 
 ## 9. 결정 기록

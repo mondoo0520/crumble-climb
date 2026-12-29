@@ -44,7 +44,9 @@
 
 | 날짜 | 파트 | 영상 | 얻은 것 |
 |---|---|---|---|
-| (아직 없음) | | | |
+| 2026-12-29 | HUD, 탑 구간, 라운드 | https://www.youtube.com/watch?v=lDZt9dJQljU | Tower of Hell: 시계는 위 가운데, 오른쪽 위는 플레이어 목록 자리. 구간마다 색을 바꿔 올라온 높이가 읽힌다 |
+| 2026-12-29 | 이동기, 첫 1분, 상점 | https://www.youtube.com/watch?v=bM6sO35Za60 | Nullscape: 대시 충전 표시가 안 보여 처음 하는 사람이 오래 헷갈린다. 메뉴를 거쳐 첫 판까지 약 85초 |
+| 2026-12-29 | 무너짐, HUD, 광장, 완등 연출 | https://www.youtube.com/watch?v=OhhtlLLvArU | Lava Rising Difficulty Chart Tower: 라운드 중에는 메뉴 버튼을 숨긴다. 위층이 어두워 발판이 안 읽히는 점은 피한다 |
 
 ## 배운 것
 
