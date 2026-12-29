@@ -28,7 +28,15 @@ function Lobby.init()
 		warn(`[Lobby] the spawn stands at {pad.Position}, the plaza is planned for {plan.X}, {plan.Z}`)
 	end
 
-	local plaza = Builder.build(folder, ServerStorage:FindFirstChild("Templates"))
+	-- The plaza is saved in the place, so that it shows in Edit. It is only built here when the place has none or an older one.
+	local saved = folder:FindFirstChild("Plaza")
+	if saved and saved:GetAttribute("Build") ~= Config.Lobby.Build then
+		warn(`[Lobby] the plaza in the place is build {saved:GetAttribute("Build")}, the code is build {Config.Lobby.Build}: built again`)
+		saved:Destroy()
+		saved = nil
+	end
+	local plaza = saved or Builder.build(folder, ServerStorage:FindFirstChild("Templates"))
+	plaza:SetAttribute("Build", Config.Lobby.Build)
 	Builder.dress(Workspace:FindFirstChild("Baseplate"), pad)
 
 	local count = #plaza:GetDescendants() + 1

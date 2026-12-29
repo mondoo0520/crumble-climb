@@ -417,6 +417,7 @@ Config.Ui = {
 -- M4: owners in CONTRACT section 13. Each part fills its own table.
 Config.Lobby = {
 	-- x and z are world studs, y counts up from the deck. A yaw of 0 faces -Z (away from the tower).
+	Build = 1, -- number of the plaza saved in the place (Workspace.Lobby.Plaza): raise it and build the plaza again in Edit when its plan changes
 	Deck = { MinX = -60, MaxX = 70, MinZ = -74, MaxZ = -28, Thick = 0.5 }, -- its top is level with the tower origin
 	TowerMargin = 4, -- free studs around the floor 1 plate, at any height
 	Spawn = { X = -18, Z = -52, Size = 12 }, -- where the place's SpawnLocation stands; checked, never moved
