@@ -17,6 +17,7 @@ local move = Config.Move
 
 local WALL_NORMAL_MAX_Y = 0.2 -- TODO(Config): steepest tilt that still counts as a wall
 local WALL_RAYS = 16 -- TODO(Config): directions checked around the character
+local FEET_LIFT = 0.2 -- TODO(Config): the lower wall check is this far above the soles
 local DASH_ACCEL = 10000 -- TODO(Config): studs/s^2 the dash may use to hold its velocity
 local KICK_ACCEL = 1000 -- TODO(Config): same for the wall kick; low, so it cannot pin you to a wall
 local KICK_RELEASE_DOT = -0.1 -- TODO(Config): input this far towards the wall ends the carried speed
@@ -115,16 +116,20 @@ local function dashBlock(r: Rig): DenyReason?
 	return if airborne and airDashesUsed >= move.AirDashes then "air" else "cooldown"
 end
 
--- Nearest kickable wall around the character, skipping the one kicked last.
+-- Nearest kickable wall around the character, skipping the one kicked last. Checked at the middle of the
+-- body and at the feet: at the top of a jump the middle is often above a short wall already.
 local function findWall(r: Rig): (Vector3?, number?)
-	local origin = r.root.Position
+	local center = r.root.Position
+	local feet = center - Vector3.yAxis * (r.humanoid.HipHeight + r.root.Size.Y / 2 - FEET_LIFT)
 	local bestDistance, bestNormal, bestId = math.huge, nil :: Vector3?, nil :: number?
-	for _, direction in rayDirections do
-		local hit = workspace:Raycast(origin, direction, wallParams)
-		if hit and hit.Distance < bestDistance and math.abs(hit.Normal.Y) < WALL_NORMAL_MAX_Y then
-			local id = hit.Instance:GetAttribute("WallId")
-			if type(id) == "number" and id ~= lastWallId then
-				bestDistance, bestNormal, bestId = hit.Distance, flatten(hit.Normal).Unit, id
+	for _, origin in { center, feet } do
+		for _, direction in rayDirections do
+			local hit = workspace:Raycast(origin, direction, wallParams)
+			if hit and hit.Distance < bestDistance and math.abs(hit.Normal.Y) < WALL_NORMAL_MAX_Y then
+				local id = hit.Instance:GetAttribute("WallId")
+				if type(id) == "number" and id ~= lastWallId then
+					bestDistance, bestNormal, bestId = hit.Distance, flatten(hit.Normal).Unit, id
+				end
 			end
 		end
 	end

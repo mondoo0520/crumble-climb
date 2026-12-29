@@ -142,7 +142,7 @@ Config.AntiCheat = { MinFloorSeconds = 3 }
 |---|---|---|---|
 | `FloorCleared` | 서버→클라 | `floor: number, coins: number` | 층 통과 연출용 |
 | `Notice` | 서버→클라 | `code: string, a: any?, b: any?` | `"RoundStart"`, `"Warn"`(a=층), `"Collapse"`(a=층), `"Ghost"`, `"Finish"`(a=순위, 유령은 0), `"Speedup"`(a=새 간격 초, b=처음 간격 대비 배율) |
-| `RoundResult` | 서버→클라 | `rows: {{userId, name, floor, place, coins, bonus, ghost}}` | 결과 표. `coins`는 합계, `bonus`는 배수로 더 받은 몫 |
+| `RoundResult` | 서버→클라 | `rows: {{userId, name, floor, place, coins, bonus, ghost, summit}}` | 결과 표. `floor`는 통과한 층의 개수(층 번호가 아니다. 유령은 무너진 층을 건너뛴다), `summit`은 정상에 닿았는지(유령 포함), `coins`는 합계, `bonus`는 배수로 더 받은 몫 |
 | `HazardHit` | 클라→서버 | 없음 | 위험물에 닿아 클라이언트가 자기 캐릭터를 층 시작 발판으로 이미 옮겼다는 알림 (통계용). 0.5초에 1회 제한. M2부터 쓴다 |
 
 클라이언트가 보내는 값으로 보상이나 층을 정하지 않는다.
@@ -282,7 +282,7 @@ Abilities.wallKickVelocity(move): (number, number)   -- horizontal speed, vertic
 |---|---|---|
 | 이단 점프 | 공중에서 점프 입력, 이번 체공에 아직 안 씀, 벽 차기 조건이 아님 | 수평 속도는 두고 수직 속도를 `doubleJumpVelocity`로 바꾼다. 착지하면 충전 |
 | 대시 | 대시 입력, 재사용 대기 끝남, 공중이면 이번 체공에 `AirDashes`회까지 | `DashTime` 동안 수평 속도 `dashSpeed`, 수직 속도 0을 유지한다. 끝나면 수평 속도를 `Speed`로 줄인다. 방향은 이동 입력, 없으면 바라보는 방향. 대기는 시작부터 `DashCooldown` |
-| 벽 차기 | 공중에서 점프 입력, `WallReach` 안에 `WallId` 속성이 있는 수직면이 있고 그 번호가 직전에 찬 벽과 다름 | 벽 법선 쪽 수평 속도와 위쪽 수직 속도를 `wallKickVelocity`로 준다. 0.15초 동안 벽 쪽 입력을 무시한다. 착지하면 직전 벽 기억을 지운다 |
+| 벽 차기 | 공중에서 점프 입력, 몸 중심이나 발 높이에서 `WallReach` 안에 `WallId` 속성이 있는 수직면이 있고 그 번호가 직전에 찬 벽과 다름 | 벽 법선 쪽 수평 속도와 위쪽 수직 속도를 `wallKickVelocity`로 준다. 0.15초 동안 벽 쪽 입력을 무시한다. 착지하면 직전 벽 기억을 지운다 |
 
 - 점프 입력 하나로 벽 차기와 이단 점프가 같이 나가지 않는다. 벽 차기 조건을 먼저 본다.
 - 벽 차기의 벽 법선 쪽 속도는 0.15초 잠금 뒤에도 유지한다. 벽 쪽 입력, 충돌, 착지, 다른 이동기가 나오면 끝난다 (Humanoid의 공중 감속으로 12스터드에 못 미치는 것을 막는다).

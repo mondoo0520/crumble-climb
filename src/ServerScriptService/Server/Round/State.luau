@@ -58,6 +58,7 @@ export type Row = {
 	coins: number,
 	bonus: number,
 	ghost: boolean,
+	summit: boolean, -- reached it, ghosts too
 }
 export type State = {
 	config: any,
@@ -604,6 +605,7 @@ function State.rows(s: State): { Row }
 				coins = r.coins,
 				bonus = r.bonus,
 				ghost = r.ghost,
+				summit = r.done,
 			})
 		end
 	end

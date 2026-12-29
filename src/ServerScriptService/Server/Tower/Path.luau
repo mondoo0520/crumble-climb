@@ -66,10 +66,12 @@ local SEARCH = {
 	ShaftMinWidth = 5.2,
 	ShaftOffset = 3, -- sideways shift of a shaft against the platform before it
 	WallThickness = 1.5,
-	WallExtra = 4, -- wall left above the last contact
+	-- Walls end this far above the planned contact: a jump can carry the feet 3.2 above it, and a kick
+	-- after that one 5.8. Movement looks for the wall at the feet, too.
+	WallExtra = 6.5,
 	StaggerDepth = 5, -- a staggered wall: length, and height below and above the contact
-	StaggerBelow = 3,
-	StaggerAbove = 3.5,
+	StaggerBelow = 2.2, -- the wall two kicks further up starts just above this one
+	StaggerAbove = 6.5,
 	SpotSize = 0.3, -- bouncers are aimed at with this much of their middle
 	Approach = 0.7, -- share of the shaft width covered by the jump onto the first wall
 }

@@ -3,6 +3,7 @@
 -- A window is a ModuleScript next to this one whose name is in NAMES. Missing modules are skipped.
 
 local GuiService = game:GetService("GuiService")
+local StarterGui = game:GetService("StarterGui")
 local UserInputService = game:GetService("UserInputService")
 
 local HUD = script.Parent
@@ -43,6 +44,11 @@ local current: string? = nil
 local input: InputContext? = nil
 
 local Windows = {}
+
+-- The Roblox player list lies over the top right corner, where windows have their close button.
+local function showPlayerList(on: boolean)
+	pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.PlayerList, on)
+end
 
 local function resize(name: string)
 	local window, entry = windows[name], built[name]
@@ -105,6 +111,7 @@ function Windows.close()
 		return
 	end
 	current = nil
+	showPlayerList(true)
 	if input then
 		input.Enabled = false
 	end
@@ -129,6 +136,7 @@ function Windows.open(name: string, arg: any, force: boolean?): boolean
 		Windows.close()
 	end
 	current = name
+	showPlayerList(false)
 	local entry = built[name]
 	local onOpen = windows[name].onOpen
 	if onOpen then

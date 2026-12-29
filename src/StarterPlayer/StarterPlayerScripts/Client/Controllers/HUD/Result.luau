@@ -17,6 +17,7 @@ export type ResultRow = {
 	coins: number,
 	bonus: number,
 	ghost: boolean,
+	summit: boolean?,
 }
 type Line = { root: Frame, place: TextLabel, name: TextLabel, floor: TextLabel, coins: TextLabel }
 
@@ -38,10 +39,12 @@ local function titleFor(own: ResultRow?): string
 		return "이번 판 결과"
 	elseif own.place > 0 then
 		return `{own.place}등으로 정상 도착!`
+	elseif own.summit then
+		return "유령으로 정상 도착!"
 	elseif own.floor >= FLOORS then
 		return "꼭대기 층까지 통과했어요"
 	elseif own.floor > 0 then
-		return `{own.floor}층까지 통과했어요`
+		return `{own.floor}개 층을 통과했어요` -- a count: ghosts skip the floor that fell
 	end
 	return "다음 탑에서 다시 올라가요"
 end
@@ -179,7 +182,7 @@ function Result.build(ctx: Windows.Context)
 				line.root.BackgroundTransparency = if index == ownIndex then 0 else 1
 				line.place.Text = if row.place > 0 then `{row.place}등` else "-"
 				line.name.Text = row.name .. (if row.ghost then " (유령)" else "")
-				line.floor.Text = if row.place > 0 then "정상" else `{row.floor}층`
+				line.floor.Text = if row.place > 0 or row.summit then "정상" else `{row.floor}개 층`
 				line.coins.Text = "+" .. kit.number(row.coins)
 			end
 		end
