@@ -1,0 +1,298 @@
+# 와르르 타워 설계 계약서
+
+경로 담당, 치수, 상태 복제, 리모트, 모듈 API의 기준 문서다. 설계는 `PLAN.md`가 기준이고, 이 문서는 파트 사이의 약속만 적는다.
+여기 적힌 이름과 모양을 바꾸려면 리드에게 먼저 알린다. 자기 담당 경로 밖은 고치지 않는다.
+
+## 1. 경로와 담당
+
+| 경로 (Studio) | 담당 | 내용 |
+|---|---|---|
+| `ReplicatedStorage.Shared.Config` | 리드 | 수치 전부 |
+| `ReplicatedStorage.Shared.Net` | 리드 | 리모트 만들기와 찾기 |
+| `ReplicatedStorage.Shared.Reach` | B | 이동기 도달 범위 계산 (순수 로직) |
+| `ReplicatedStorage.Shared.Abilities.*` | A | 이동기 정의 |
+| `ReplicatedStorage.Shared.Themes` | E | 테마 색과 재질 표 (M2) |
+| `ServerScriptService.Server.Main` | 리드 | 서비스 부팅 |
+| `ServerScriptService.Server.Services.Movement` | A | 캐릭터에 이동기 붙이기, 충돌 그룹 |
+| `ServerScriptService.Server.Services.Tower` | B | 탑 조립, 무너뜨리기, 위치 질의 |
+| `ServerScriptService.Server.Tower.*` (`Sections`, `Validator`, `Builder`, `Planner`) | B | 구간 생성과 검증 |
+| `ServerScriptService.Server.Services.Round` | C | 라운드 진행, 층 통과 판정, 유령 |
+| `ServerScriptService.Server.Services.Reward` | C | 코인 계산과 지급 (M1은 메모리) |
+| `ServerScriptService.Server.Services.Debug` | C | 테스트 훅 |
+| `StarterPlayer.StarterPlayerScripts.Client.Main` | 리드 | 컨트롤러 부팅 |
+| `...Client.Controllers.Movement` | A | 이동기 효과, 입력 버튼 |
+| `...Client.Controllers.Obstacles` | B | 움직이는 장애물 계산, 위험물 닿음 처리 |
+| `...Client.Controllers.TempHud` | 리드 | M1 임시 표시 (M3에서 D의 HUD로 바꾼다) |
+| `Workspace.Lobby` | 리드(M1 임시), E(M4) | 광장 |
+| `Workspace.Tower` | B가 실행 중에 만든다 | 탑 |
+
+로컬 사본은 `src/` 아래에 인스턴스 경로대로 둔다 (예: `src/ReplicatedStorage/Shared/Reach.luau`). 확장자로 종류를 나타낸다: ModuleScript는 `.luau`, Script는 `.server.luau`, LocalScript는 `.client.luau`. 폴더는 Folder다. 순수 로직 모듈은 로컬에서 먼저 쓰고 Lune으로 테스트한 뒤 Studio에 넣는다. Studio에서 고친 스크립트는 그 묶음이 끝날 때 `src/`로 내보낸다.
+
+## 2. 탑의 좌표와 치수
+
+- 탑 원점 `Config.Tower.Origin`: 1층 바닥 윗면의 중심 (월드 좌표).
+- 층 수 8, 층 높이 40, 층 바닥 48×48. 층 `n`의 바닥 윗면 높이는 `Origin.Y + (n-1)*40`.
+- **층 로컬 좌표**: 바닥 윗면 중심이 원점, +Y가 위. `x`, `z`는 -24~24, `y`는 0~40.
+- 층 `n`의 월드 변환: `CFrame.new(Origin + Vector3.new(0, (n-1)*40, 0)) * CFrame.Angles(0, ((n-1) % 2) * math.pi, 0)`. 짝수 층은 180도 돌아 있어서 아래층의 도착점 위에 위층의 입구가 온다.
+- 층 로컬 좌표에서 고정된 것 (조립기가 만든다. 구간 생성기는 만들지 않는다):
+
+| 이름 | 위치 (로컬) | 크기 | 설명 |
+|---|---|---|---|
+| 바닥판 `Plate` | 윗면 y=0, 두께 2 | 48×2×48 | 2층부터는 입구 구멍이 뚫려 있다 |
+| 입구 구멍 | 중심 (-18, 0, -18) | 12×12 | 아래층 도착 발판 바로 위 |
+| 시작 발판 `StartPad` | 윗면 중심 (-18, 0, -4) | 10×0.4×10 | 다시 나오는 자리. 캐릭터는 이 위 3스터드에 놓는다 |
+| 도착 발판 `GoalPlatform` | 윗면 중심 (18, 34, 18) | 12×1×12 | 위층 입구 구멍의 6스터드 아래 |
+| 통과 판정 `GoalPad` | 도착 발판 윗면 위 | 12×4×12, 안 보임, 충돌 없음 | 닿으면 층 통과 |
+| 오름 계단 | 도착 발판 위, 로컬 (22, 34~37, 22) 쪽 모서리 | 4×3×4 | 위층으로 올라서기 쉽게 |
+
+- 구간 생성기가 쓸 수 있는 공간: `x`, `z` -24~24, `y` 0~38. 비워야 하는 곳: 입구 구멍 위 (x -24~-12, z -24~-12, y 0~8), 도착 발판 위 (x 12~24, z 12~24, y 35~40).
+- 정상: 8층 위 (y = Origin.Y + 320)에 구멍 뚫린 판과 종. `SummitPad`(중심 (0, 0, 0) 로컬, 12×6×12, 안 보임)에 닿으면 완등.
+- 1층은 광장 바닥과 같은 높이라 옆에서 걸어 들어온다. 라운드 시작 전에는 `Gate`(반투명 벽)가 1층 둘레를 막는다.
+
+## 3. 설정 (`Shared.Config`)
+
+수치는 여기에만 둔다. 다른 모듈에 숫자를 박지 않는다.
+
+```lua
+Config.Move = {
+	Speed = 20, JumpHeight = 7.2, Gravity = 196.2,
+	DoubleJumpHeight = 6,
+	DashDistance = 18, DashTime = 0.2, DashCooldown = 1.5,
+	WallKickHorizontal = 12, WallKickVertical = 7,
+}
+Config.Tower = {
+	Origin = Vector3.new(0, 0.5, 0), Floors = 8, FloorHeight = 40, FloorSize = 48,
+	TierByFloor = {1, 1, 1, 2, 2, 2, 3, 3},
+	FirstFloorTag = "basic",       -- floor 1 is always a plain-jump section
+	MaxPartsPerFloor = 200,
+}
+Config.Validate = {
+	MaxUse = 0.92,                  -- a hop may use at most this share of max reach
+	TierUse = { {0.50, 0.65}, {0.62, 0.78}, {0.75, 0.88} },  -- target share per tier
+}
+Config.Round = {
+	Intermission = 20, Ending = 6, MinPlayers = 1,
+	FirstCollapse = 70, CollapseInterval = 38, CollapseWarn = 10,
+	FinishSpeedup = 0.9, MinInterval = 22,
+	CollapseEnabled = true,
+}
+Config.Reward = {
+	FloorBase = 10, FloorStep = 2, Finish = 100, Place = {50, 30, 20}, GhostFactor = 0.5,
+}
+Config.AntiCheat = { MinFloorSeconds = 3 }
+```
+
+## 4. 상태 복제와 리모트
+
+상태는 속성으로 복제한다. 늦게 들어온 사람도 그대로 읽는다. 시각은 전부 `workspace:GetServerTimeNow()` 기준이다.
+
+**`ReplicatedStorage.Round` (Folder)의 속성** (C가 쓴다)
+
+| 속성 | 형 | 뜻 |
+|---|---|---|
+| `Phase` | string | `"Intermission"`, `"Active"`, `"Ending"` |
+| `RoundId` | number | 라운드마다 1씩 는다 |
+| `PhaseEndsAt` | number | 지금 단계가 끝나는 시각. Active에서는 마지막 층이 무너지는 예정 시각 |
+| `Seed` | number | 이 탑의 난수 씨앗 |
+| `Collapsed` | number | 무너진 가장 높은 층 (0이면 없음) |
+| `WarnFloor` | number | 곧 무너질 층 (0이면 없음) |
+| `NextCollapseAt` | number | 다음 무너짐 시각 (없으면 0) |
+| `Finishers` | number | 완등한 사람 수 |
+
+**플레이어의 속성** (C가 쓴다)
+
+| 속성 | 형 | 뜻 |
+|---|---|---|
+| `WT_Floor` | number | 이번 라운드에 통과한 층 수 (0~8) |
+| `WT_Current` | number | 지금 도전 중인 층 (1~9, 9는 정상만 남음) |
+| `WT_Ghost` | boolean | 유령 여부 |
+| `WT_Place` | number | 완등 순위 (0이면 미완등) |
+| `WT_RoundCoins` | number | 이번 라운드에 받은 코인 |
+| `WT_Coins` | number | 가진 코인 (M1은 접속 중에만 유지) |
+
+**탑 인스턴스의 속성** (B가 쓴다)
+- `Workspace.Tower.Floor<n>`: `Index`, `SectionId`, `Tier`, `State` (`"Ready"`, `"Warn"`, `"Collapsed"`).
+- 움직이는 파트: `K_Type` (`"mover"`, `"spinner"`, `"vanish"`), `K_Base` (CFrame), `K_Offset` (Vector3), `K_Axis` (Vector3), `K_Period`, `K_Phase`, `K_On`. 계산식은 5.4절.
+- 위험물 파트: `Hazard = true`. 튕김 발판: `Bounce = <높이>`.
+
+**리모트** (`ReplicatedStorage.Net` 아래, `Shared.Net`이 서버에서 만든다)
+
+| 이름 | 방향 | 인자 | 뜻 |
+|---|---|---|---|
+| `FloorCleared` | 서버→클라 | `floor: number, coins: number` | 층 통과 연출용 |
+| `Notice` | 서버→클라 | `code: string, a: any?, b: any?` | `"Ghost"`, `"Finish"`, `"RoundStart"` 등 |
+| `RoundResult` | 서버→클라 | `rows: {{userId, name, floor, place, coins, ghost}}` | 결과 표 |
+| `HazardHit` | 클라→서버 | 없음 | 위험물에 닿아 클라이언트가 자기 캐릭터를 층 시작 발판으로 이미 옮겼다는 알림 (통계용). 0.5초에 1회 제한. M2부터 쓴다 |
+
+클라이언트가 보내는 값으로 보상이나 층을 정하지 않는다.
+
+## 5. 모듈 API
+
+### 5.1 `Shared.Reach` (순수 로직, Roblox API 없음)
+```lua
+Reach.jumpVelocity(height: number, gravity: number): number
+Reach.airTime(v0: number, dy: number, gravity: number): number?   -- nil if dy is too high
+Reach.maxDistance(kind: string, dy: number, move): number          -- max horizontal reach
+Reach.maxRise(kind: string, move): number                          -- max height gain
+Reach.use(hop, move): number                                       -- share of max reach (>1 means impossible)
+```
+`kind`: `"walk"`, `"jump"`, `"double"`, `"dash"`, `"dashjump"`, `"doubledash"`, `"wall"`, `"bounce"`.
+- `jump`: 속도 × 체공 시간. `double`: 두 번째 점프를 가장 유리한 때 쓴 값. `dash`: 바닥 대시 뒤 낙하까지. `dashjump`: 점프 + 공중 대시(대시 중에는 높이를 잃지 않는다). `doubledash`: 이단 점프 + 공중 대시. `wall`: 벽 차기 한 번(수평 `WallKickHorizontal`, 상승 `WallKickVertical`). `bounce`: 튕김 발판(`hop.power` 높이).
+- 실측값과 다르면 `Config.Move`를 고친다. 식을 고치지 않는다.
+
+### 5.2 구간 생성기 `Server.Tower.Sections.<Id>` (순수 로직)
+```lua
+return {
+	Id = "SteppingStones",
+	Tag = "basic",                 -- "basic" | "double" | "dash" | "wall" | "mixed"
+	layout = function(ctx): Layout
+}
+```
+```lua
+ctx = {
+	rng = <NextNumber(min, max), NextInteger(min, max)>,
+	tier = 1,                                -- 1..3
+	start = Vector3.new(-18, 0, -4),          -- StartPad top center
+	goal = Vector3.new(18, 34, 18),           -- GoalPlatform top center
+	move = Config.Move, validate = Config.Validate,
+}
+Layout = { elements = {Element}, hops = {Hop} }
+Element = {
+	kind = "platform",             -- "platform" | "wall" | "hazard" | "bouncer"
+	shape = "box",                 -- "box" | "cylinder"
+	pos = Vector3, rot = Vector3 (degrees, optional), size = Vector3,
+	kinetic = nil | {type="mover", offset=Vector3, period=number, phase=number}
+	              | {type="spinner", axis=Vector3, period=number, phase=number}
+	              | {type="vanish", period=number, on=number, phase=number},
+	power = number?,               -- bouncer only
+	wallId = number?,              -- wall only: parts of one wall share a number (1..)
+}
+Hop = { from = Vector3, to = Vector3, kind = "jump", power = number? }
+```
+- 좌표는 층 로컬. `hops`는 시작 발판에서 도착 발판까지 끊기지 않고 이어져야 한다 (앞 hop의 `to`와 다음 hop의 `from`이 같은 발판 위).
+- 생성기는 인스턴스를 만들지 않는다. `Vector3`와 `ctx.rng`만 쓴다 (Lune에서 돌아가야 한다).
+- 요소 수는 층당 파트 예산(200)의 절반 이하로 잡는다.
+
+### 5.3 `Server.Tower.Validator`, `Planner`, `Builder`
+```lua
+Validator.check(layout, ctx): (boolean, {string})   -- bounds, keep-out zones, hop chain, Reach.use <= MaxUse
+Planner.plan(seed: number): {{sectionId: string, tier: number, seed: number}}   -- 8 entries, no repeats, floor 1 is "basic"
+Builder.build(layout, floorModel: Model, floorCFrame: CFrame, theme): ()        -- turns elements into parts
+```
+`Validator`와 `Planner`는 순수 로직이다. `Builder`만 인스턴스를 만든다. 검증을 못 넘은 구간은 씨앗을 바꿔 5번까지 다시 뽑고, 그래도 안 되면 그 층은 `SteppingStones`로 바꾼다.
+
+### 5.4 `Server.Services.Tower`
+```lua
+Tower.build(seed: number): ()              -- builds Workspace.Tower with Gate closed
+Tower.openGate(): ()
+Tower.setWarn(n: number): ()               -- sets State="Warn"
+Tower.collapse(n: number): ()              -- sets State="Collapsed", removes the floor after the effect
+Tower.clear(): ()
+Tower.startCFrame(n: number): CFrame       -- where to place a character on floor n (n=9: summit)
+Tower.floorAt(pos: Vector3): number        -- 0 if outside or below, 9 on the summit
+Tower.inGoal(n: number, pos: Vector3): boolean   -- pos is inside floor n's GoalPad box
+Tower.inSummit(pos: Vector3): boolean
+```
+통과 판정은 `Touched`가 아니라 서버가 캐릭터 위치를 보고 한다 (5.5절). `GoalPad`와 `SummitPad`는 위치와 크기를 알려 주는 표식일 뿐이다.
+움직이는 파트의 위치 (서버와 클라이언트가 같은 식을 쓴다. `t = workspace:GetServerTimeNow()`):
+- `mover`: `K_Base + K_Offset * (0.5 - 0.5*cos(2π*(t/K_Period + K_Phase)))`
+- `spinner`: `K_Base * CFrame.fromAxisAngle(K_Axis, 2π*(t/K_Period + K_Phase))`
+- `vanish`: `((t/K_Period + K_Phase) % 1) < K_On`이면 있음, 아니면 없음 (투명, 충돌 없음)
+
+누가 계산하는지(서버, 클라이언트)는 9절의 결정에 따른다.
+
+### 5.5 `Server.Services.Round`
+```lua
+Round.start(): ()                           -- runs the loop forever
+Round.snapshot(): {phase, roundId, collapsed, players = {[userId] = {floor, current, ghost, place, coins}}}
+Round.forcePhase(phase: string): ()         -- debug only
+```
+규칙:
+- 단계 순서: `Intermission`(탑을 조립하고 문을 닫아 둔다) → `Active`(문 열림) → `Ending`(결과) → 모두 광장으로 → 반복.
+- 위치 검사: 서버가 0.1초마다 모든 캐릭터의 루트 위치를 본다. 클라이언트의 통과 신고는 받지 않는다. 위치가 NaN이거나 탑에서 터무니없이 멀면 무시한다.
+- 층 통과: 위치가 `Tower.inGoal(WT_Current, pos)`이고 이 층에 들어선 지 `MinFloorSeconds`가 지났을 때만 인정한다. 인정하면 `WT_Floor`, `WT_Current`를 올리고 코인을 준다. 한 번에 한 층만 오른다.
+- 떨어짐: 캐릭터가 도전 중인 층 바닥보다 `FallMargin`(8스터드) 넘게 아래로 가면(구멍으로 떨어진 것은 6스터드라 제외) 그 층의 `startCFrame`으로 옮긴다.
+- 무너짐: `FirstCollapse` 뒤 1층, 그 뒤 `CollapseInterval`마다 한 층. `CollapseWarn`초 전에 `setWarn`. 누가 완등할 때마다 남은 간격에 `FinishSpeedup`을 곱한다 (최소 `MinInterval`).
+- 유령: 층 `k`가 무너질 때 `WT_Current <= k`이고 완등하지 않은 사람은 `WT_Ghost = true`, `WT_Current = k+1`이 되고 그 층 시작 발판으로 옮겨진다. 첫 무너짐 뒤에 들어온 사람도 같다.
+- 완등: `Tower.inSummit(pos)`이고 `WT_Current == 9`일 때. 유령이 아니면 `WT_Place`를 매기고 보상을 준다. 유령은 알림만 준다.
+- 끝: 8층이 무너졌거나, 접속한 사람이 모두 완등했을 때.
+- 캐릭터가 다시 생기면(리셋) Active 중에는 도전 중인 층의 시작 발판으로 옮긴다.
+
+### 5.6 `Server.Services.Reward`
+```lua
+Reward.floor(player, n: number, ghost: boolean): number      -- returns coins granted
+Reward.finish(player, place: number): number
+Reward.resetRound(player): ()
+```
+
+## 6. 이동기
+
+**방식: Humanoid 기반으로 직접 구현한다. Character Controller Library는 쓰지 않는다.** 이유는 9절.
+
+- 기본 이동: `Server.Services.Movement`가 캐릭터가 생길 때 `Humanoid.WalkSpeed = Config.Move.Speed`, `UseJumpPower = false`, `JumpHeight = Config.Move.JumpHeight`로 맞춘다. `StarterPlayer`의 같은 값도 맞춘다. 플레이어끼리 부딪치지 않게 충돌 그룹 `Players`를 만들어 자기끼리 충돌을 끈다.
+- 이동기는 `Client.Controllers.Movement`가 **자기 캐릭터에만** 돌린다. 서버는 이동기를 돌리지 않고 층 단위로만 검사한다 (5.5절).
+- 수치와 속도 계산은 `Shared.Abilities` (순수 로직)에 둔다:
+```lua
+Abilities.doubleJumpVelocity(move): number     -- sqrt(2 * g * DoubleJumpHeight)
+Abilities.dashSpeed(move): number              -- DashDistance / DashTime
+Abilities.wallKickVelocity(move): (number, number)   -- horizontal speed, vertical speed
+```
+- 규칙:
+
+| 이동기 | 시작 조건 | 동작 |
+|---|---|---|
+| 이단 점프 | 공중에서 점프 입력, 이번 체공에 아직 안 씀, 벽 차기 조건이 아님 | 수평 속도는 두고 수직 속도를 `doubleJumpVelocity`로 바꾼다. 착지하면 충전 |
+| 대시 | 대시 입력, 재사용 대기 끝남, 공중이면 이번 체공에 `AirDashes`회까지 | `DashTime` 동안 수평 속도 `dashSpeed`, 수직 속도 0을 유지한다. 끝나면 수평 속도를 `Speed`로 줄인다. 방향은 이동 입력, 없으면 바라보는 방향. 대기는 시작부터 `DashCooldown` |
+| 벽 차기 | 공중에서 점프 입력, `WallReach` 안에 `WallId` 속성이 있는 수직면이 있고 그 번호가 직전에 찬 벽과 다름 | 벽 법선 쪽 수평 속도와 위쪽 수직 속도를 `wallKickVelocity`로 준다. 0.15초 동안 벽 쪽 입력을 무시한다. 착지하면 직전 벽 기억을 지운다 |
+
+- 점프 입력 하나로 벽 차기와 이단 점프가 같이 나가지 않는다. 벽 차기 조건을 먼저 본다.
+- 벽: `Builder`가 `kind = "wall"` 요소에 `WallId`(숫자, 요소의 `wallId`)를 단다. 한 벽이 여러 파트면 같은 번호다.
+- 입력은 Input Action System으로 받는다. 대시는 `InputAction` 하나에 키보드 왼쪽 Shift, 패드 X, 자체 터치 버튼(44px 이상, `UIButton`) 바인딩을 둔다. 점프는 내장 점프 입력을 읽는다. 정확한 방법은 A가 `rbx-input-action-system` 스킬을 열어 정한다.
+- 바깥에 알리는 것 (효과, 소리, HUD가 쓴다):
+```lua
+Movement.Fired: Signal (name: "DoubleJump" | "Dash" | "DashEnd" | "WallKick" | "Land", info: {position: Vector3, direction: Vector3?})
+Movement.dashReadyAt(): number        -- os.clock() time when dash is ready again
+Movement.setEnabled(on: boolean): ()  -- used during round transitions
+```
+- 다른 플레이어의 이동기 효과를 보여 주는 것은 M2에서 정한다 (M1은 자기 것만).
+
+## 7. 테스트 훅
+
+`ServerStorage.WT_Debug` (BindableFunction, Studio에서만 만든다). 플레이 중 서버에서 `:Invoke(op, a, b)`.
+
+| op | 인자 | 하는 일 |
+|---|---|---|
+| `"state"` | 없음 | `Round.snapshot()`을 돌려준다 |
+| `"phase"` | `"Active"` 등 | 그 단계로 바로 넘긴다 |
+| `"clear"` | `userId, n` | 그 플레이어가 층 `n`의 통과 발판에 닿은 것처럼 한다 (규칙 검사는 그대로) |
+| `"tp"` | `userId, n` | 층 `n`의 시작 발판으로 옮긴다 |
+| `"collapse"` | 없음 | 다음 층을 바로 무너뜨린다 |
+| `"collapseOn"` | `boolean` | 무너짐 켜고 끄기 |
+| `"plan"` | `{sectionId...}` | 다음 탑의 구간을 지정한다 |
+| `"seed"` | `number` | 다음 탑의 씨앗을 지정한다 |
+| `"bot"` | `n` | 층을 차례로 통과하는 가짜 플레이어 기록 `n`개를 넣는다 (결과 표 확인용) |
+
+치트성 op를 쓴 뒤에는 끈다. 사용자가 보는 화면에서 켜져 있으면 먼저 알린다.
+
+## 8. 코드 규칙
+
+- 파일 첫 줄 `--!strict`. 주석은 짧은 영어, 화면 글자는 한국어.
+- `task.*`만 쓴다. Roblox API 호출은 `pcall`로 감싼다. `_G`, `shared` 금지. 연결은 정리한다. 매 프레임 도는 곳에서 테이블을 새로 만들지 않는다.
+- 서비스 모듈은 `init()`과 `start()`를 가진다. `Server.Main`이 전부 `init`한 뒤 `start`한다. 서로 `require`해도 되지만 `init` 안에서 다른 서비스의 함수를 부르지 않는다.
+- 옛 API 대신 권장 API를 쓴다 (`docs/research/server-authority.md`의 표).
+- 스크립트를 쓸 때마다 문법 검사를 한다. 순수 로직은 Lune 테스트(`tools/`)를 같이 쓴다.
+
+## 9. 결정 기록
+
+근거는 `docs/research/movement.md`와 `docs/research/server-authority.md`에 있다. 2026-12-29에 리드가 정했다.
+
+| 결정 | 이유 |
+|---|---|
+| 이동기는 Humanoid 기반으로 직접 구현한다. Character Controller Library는 쓰지 않는다 | 맞춤 능력이 Studio 베타이고, 게시한 게임의 실제 서버에서는 신청해서 승인받은 게임만 쓸 수 있다. 켜려면 사용자가 Studio 설정 세 곳을 손으로 바꿔야 한다. 벽 센서가 없어 벽 차기는 어차피 직접 판정해야 한다. 움직이는 발판 지원도 확인되지 않았다 |
+| Server Authority는 첫 버전에서 끈다 | 실려 가는 발판이 그 모드에서 되는지 공식 예제가 없다. 폰에서 비용이 크다. 플레이어끼리 부딪치지 않아 치트 피해가 순위와 보상에 한정된다. 서버 검사(5.5절)로 대신한다 |
+| 나중에 켤 수 있게 짠다 | 입력은 Input Action System만 쓴다. 이동과 장애물 계산은 "시각을 받아 결과를 내는" 함수로 둔다 |
+| 움직이는 장애물은 서버가 정의만 주고 클라이언트가 서버 시계로 계산한다 (M2) | 끊김이 없고 복제 비용이 정의 한 번이다. CFrame과 함께 `AssemblyLinearVelocity`, `AssemblyAngularVelocity`를 넣어 플레이어를 싣는다. 복제된 Anchored 파트에 넣은 속도가 안 먹으면 클라이언트가 발판을 직접 만든다. M2 첫 작업으로 시험한다 |
+| 위험물은 클라이언트가 자기 캐릭터만 검사하고 바로 옮긴다 (M2) | 반응이 즉시라 폰에서 억울함이 적다. 무시하는 치트는 층당 최소 시간으로만 걸린다 |
+| 층 통과는 서버가 위치를 보고 판정한다 | 클라이언트의 `Touched`와 신고를 믿지 않는다 |
+| 플레이스의 스트리밍 설정은 기본값(켜짐)을 둔다 | 클라이언트 코드는 파트가 늦게 오거나 나갔다 들어오는 것을 전제로 짠다 (태그 신호로 등록하고 푼다) |
+| 패드의 대시는 X 버튼 | 자체 `InputAction`이라 자유롭게 묶을 수 있다 |
