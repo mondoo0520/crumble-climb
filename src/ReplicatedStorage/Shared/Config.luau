@@ -38,6 +38,16 @@ Config.Tower = {
 	HoleSize = 12,
 	UsableHeight = 38, -- underside of the next floor plate
 	CharacterHeight = 5, -- feet to head, used for head room checks
+	StartSize = Vector3.new(10, 0.4, 10),
+	GoalSize = Vector3.new(12, 1, 12),
+	HoleClearHeight = 8, -- keep-out above the entry hole
+	GoalClearOffset = 1, -- keep-out above the goal starts this far over its top
+	SpawnLift = 3, -- characters are placed this far above the start pad
+	SummitPadSize = Vector3.new(12, 6, 12), -- stands on the summit plate, at its center
+	GateThickness = 1,
+	GateGap = 3, -- distance from the plate edge to the gate walls
+	CollapseCleanup = 4, -- seconds until fallen parts are destroyed
+	CollapseSpread = 14, -- max sideways speed of a falling part
 }
 
 Config.Validate = {
@@ -45,6 +55,13 @@ Config.Validate = {
 	TierUse = { { 0.50, 0.65 }, { 0.62, 0.78 }, { 0.75, 0.88 } }, -- target share per tier
 	Retries = 5,
 	FallbackSection = "SteppingStones",
+	Headroom = 6, -- free space above a platform
+	ChainHorizontal = 6, -- how far apart two linked hops may end and start
+	ChainVertical = 1,
+	OnSurface = 0.5, -- how far a hop end may be from the surface it names
+	BodyRadius = 1, -- half the width of a character
+	PathRadius = 1.5, -- free width the generators keep on each side of a hop
+	WalkOver = 5, -- longer ways across a platform get their own walk hop (below ChainHorizontal)
 }
 
 Config.Round = {

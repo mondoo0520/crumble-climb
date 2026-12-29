@@ -59,13 +59,48 @@ for kind, rise in { jump = 7.2, double = 13.2, dash = 0, dashjump = 7.2, doubled
 	check(Reach.maxDistance(kind, rise + 0.2, move) == 0, `{kind} has no reach when too high`)
 end
 
+-- Under a ceiling
+for _, kind in { "jump", "double", "dashjump", "doubledash", "wall" } do
+	local rise = Reach.maxRise(kind, move)
+	near(Reach.maxDistance(kind, 1, move, nil, rise), Reach.maxDistance(kind, 1, move), 0.01, `{kind} fits under its own rise`)
+	local before = 0
+	for room = 1, 13 do
+		local reach = Reach.maxDistance(kind, 1, move, nil, room)
+		check(reach >= before - 1e-6, `{kind}: more room gives less reach at {room}`)
+		check(reach <= Reach.maxDistance(kind, 1, move) + 1e-6, `{kind}: a ceiling adds reach at {room}`)
+		before = reach
+	end
+	check(Reach.maxDistance(kind, 3, move, nil, 2.5) == 0, `{kind} rises through the ceiling`)
+end
+near(Reach.maxDistance("jump", 0, move, nil, 3), 4.77, 0.01, "jump cut short at 3 studs")
+check(Reach.maxDistance("dash", 0, move, nil, -1) == 0, "no dash where nobody fits")
+
 -- 2..5. Sections
+local top = Config.Tower.UsableHeight - Config.Tower.CharacterHeight
+local stepLow = Config.Tower.ExitStepLocal - Config.Tower.ExitStepSize / 2
+local stepHigh = Config.Tower.ExitStepLocal + Config.Tower.ExitStepSize / 2
+-- Samples a hop and tells whether a character one stud wide on each side touches the exit step.
+local function hitsStep(hop: any): boolean
+	local highest = hop.from.Y + math.min(Reach.maxRise(hop.kind, move), top - hop.from.Y) + Config.Tower.CharacterHeight
+	if highest <= stepLow.Y then
+		return false
+	end
+	for i = 0, 40 do
+		local p = hop.from:Lerp(hop.to, i / 40)
+		if p.X > stepLow.X - 1 and p.X < stepHigh.X + 1 and p.Z > stepLow.Z - 1 and p.Z < stepHigh.Z + 1 then
+			return true
+		end
+	end
+	return false
+end
 local summary: { string } = {}
 for _, section in SectionList do
 	local means: { number } = {}
 	local fewest, most = math.huge, 0
+	local widths: { string } = {}
 	for tier = 1, 3 do
 		local sum, count = 0, 0
+		local narrowest, widthSum, platforms = math.huge, 0, 0
 		local seen: { [string]: number } = {}
 		for seed = 1, SEEDS do
 			local label = `{section.Id} tier {tier} seed {seed}`
@@ -74,6 +109,23 @@ for _, section in SectionList do
 			local ok, problems = Validator.check(layout, ctx)
 			check(ok, `{label}: {table.concat(problems, "; ")}`)
 			fewest, most = math.min(fewest, #layout.elements), math.max(most, #layout.elements)
+
+			for _, e in layout.elements do
+				if e.kind == "platform" then
+					local width = math.min(e.size.X, e.size.Z)
+					narrowest = math.min(narrowest, width)
+					widthSum += width
+					platforms += 1
+				end
+			end
+			local clear, roomy = true, true
+			for _, hop in layout.hops do
+				clear = clear and not hitsStep(hop)
+				roomy = roomy and hop.to.Y <= top
+				roomy = roomy and Reach.use(hop, move, top - hop.from.Y) <= Config.Validate.MaxUse
+			end
+			check(clear, `{label}: a hop goes through the exit step`)
+			check(roomy, `{label}: a hop lacks head room`)
 
 			local special, plain = 0, true
 			local base: any = nil
@@ -132,11 +184,12 @@ for _, section in SectionList do
 			end
 		end
 		means[tier] = sum / count
+		widths[tier] = string.format("%.1f/%.1f", narrowest, widthSum / platforms)
 	end
 	check(means[3] > means[1], `{section.Id}: tier 3 is not harder than tier 1`)
 	table.insert(
 		summary,
-		string.format("%s: elements %d-%d, mean use %.3f / %.3f / %.3f", section.Id, fewest, most, means[1], means[2], means[3])
+		string.format("%s: elements %d-%d, mean use %.3f / %.3f / %.3f, platform width min/mean by tier %s", section.Id, fewest, most, means[1], means[2], means[3], table.concat(widths, " "))
 	)
 end
 
@@ -226,6 +279,25 @@ caught("fake walk", 1, "walks over a gap", function(layout)
 	local hop = layout.hops[3]
 	hop.kind = "walk"
 	hop.to = Vector3.new(hop.to.X, hop.from.Y, hop.to.Z)
+end)
+
+caught("element in the exit step", 1, "overlaps the exit step", function(layout)
+	layout.elements[1].pos = Config.Tower.ExitStepLocal
+end)
+caught("landing in the exit step", 1, "goes through the exit step", function(layout)
+	layout.hops[#layout.hops].to = Config.Tower.GoalLocal - Vector3.new(5, 0, 5)
+end)
+caught("flying over the exit step corner", 1, "goes through the exit step", function(layout)
+	local hop = layout.hops[#layout.hops]
+	hop.from, hop.to = Vector3.new(8, 28, 14), Vector3.new(18, 30, 14)
+end)
+caught("platform under the ceiling", 1, "too high to stand on", function(layout)
+	layout.elements[2].pos = Vector3.new(0, top + 0.5, 0)
+end)
+caught("jump under the ceiling", 1, "lacks head room", function(layout)
+	-- An easy jump in the open, but only one stud of room here.
+	local hop = layout.hops[3]
+	hop.from, hop.to = Vector3.new(0, top - 1, 0), Vector3.new(6, top - 1, 0)
 end)
 
 for _, line in summary do

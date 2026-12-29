@@ -64,7 +64,7 @@
 
 - 머리 높이: 위층 바닥판 밑면이 y=38이다. 캐릭터 키를 5로 잡으면 구멍 밑(x 12~24, z 12~24)이 아닌 곳에서는 발이 y=33까지만 올라간다. 도착 발판이 y=30인 이유다 (2026-12-29에 34에서 30으로 고쳤다).
 - 구간 생성기가 쓸 수 있는 공간: `x`, `z` -24~24, `y` 0~38. 비워야 하는 곳: 입구 구멍 위 (x -24~-12, z -24~-12, y 0~8), 도착 발판 위 (x 12~24, z 12~24, y 31~40). 오름 기둥은 고정물이라 구간의 마지막 hop이 기둥을 지나가면 안 된다.
-- 정상: 8층 위 (y = Origin.Y + 320)에 구멍 뚫린 판과 종. `SummitPad`(중심 (0, 0, 0) 로컬, 12×6×12, 안 보임)에 닿으면 완등.
+- 정상: 8층 위 (y = Origin.Y + 320)에 구멍 뚫린 판과 종. `SummitPad`(12×6×12, 안 보임, 정상 판 윗면에서 위로 0~6을 차지한다. 중심은 로컬 (0, 3, 0))에 닿으면 완등.
 - 1층은 광장 바닥과 같은 높이라 옆에서 걸어 들어온다. 라운드 시작 전에는 `Gate`(반투명 벽)가 1층 둘레를 막는다.
 
 ## 3. 설정 (`Shared.Config`)
@@ -160,6 +160,7 @@ Reach.use(hop, move): number                                       -- share of m
 - `jump`: 속도 × 체공 시간. `double`: 두 번째 점프를 가장 유리한 때 쓴 값. `dash`: 바닥 대시 뒤 낙하까지. `dashjump`: 점프 + 공중 대시(대시 중에는 높이를 잃지 않는다). `doubledash`: 이단 점프 + 공중 대시. `wall`: 벽 차기 한 번(수평 `WallKickHorizontal`, 상승 `WallKickVertical`). `bounce`: 튕김 발판(`hop.power` 높이).
 - 실측값과 다르면 `Config.Move`를 고친다. 식을 고치지 않는다.
 - `maxDistance`와 `maxRise`는 마지막에 선택 인자 `power`를 받는다 (`bounce`용).
+- `maxDistance`와 `use`는 선택 인자 `room`(머리 위 여유 높이)을 받는다. 주면 천장에 닿는 점프를 짧게 계산한다 (닿으면 수직 속도 0으로 본다). 안 주면 천장이 없는 값이다.
 - `walk`는 이어진 바닥을 걷는 것이다. 거리 제한이 없고 오르막은 안 된다. 한 발판 위에서 가로지르는 거리가 5를 넘으면 `walk` hop을 넣는다 (hop 연결 한도가 6이다).
 
 ### 5.2 구간 생성기 `Server.Tower.Sections.<Id>` (순수 로직)
@@ -175,7 +176,7 @@ ctx = {
 	rng = <NextNumber(min, max), NextInteger(min, max)>,
 	tier = 1,                                -- 1..3
 	start = Vector3.new(-18, 0, -4),          -- StartPad top center
-	goal = Vector3.new(18, 34, 18),           -- GoalPlatform top center
+	goal = Vector3.new(18, 30, 18),           -- GoalPlatform top center
 	move = Config.Move, validate = Config.Validate,
 }
 Layout = { elements = {Element}, hops = {Hop} }
@@ -218,6 +219,8 @@ Tower.inSummit(pos: Vector3): boolean
 ```
 통과 판정은 `Touched`가 아니라 서버가 캐릭터 위치를 보고 한다 (5.5절). `GoalPad`와 `SummitPad`는 위치와 크기를 알려 주는 표식일 뿐이다.
 움직이는 파트의 위치 (서버와 클라이언트가 같은 식을 쓴다. `t = workspace:GetServerTimeNow()`):
+- `K_Base`와 `K_Offset`은 월드 기준이고 `K_Axis`는 `K_Base` 기준이다.
+- 층 모델에는 `Attempts`(생성 재시도 횟수)와 `State` 속성이 있다. 무너진 층은 빈 모델과 `State`만 남는다.
 - `mover`: `K_Base + K_Offset * (0.5 - 0.5*cos(2π*(t/K_Period + K_Phase)))`
 - `spinner`: `K_Base * CFrame.fromAxisAngle(K_Axis, 2π*(t/K_Period + K_Phase))`
 - `vanish`: `((t/K_Period + K_Phase) % 1) < K_On`이면 있음, 아니면 없음 (투명, 충돌 없음)
@@ -276,6 +279,10 @@ Abilities.wallKickVelocity(move): (number, number)   -- horizontal speed, vertic
 | 벽 차기 | 공중에서 점프 입력, `WallReach` 안에 `WallId` 속성이 있는 수직면이 있고 그 번호가 직전에 찬 벽과 다름 | 벽 법선 쪽 수평 속도와 위쪽 수직 속도를 `wallKickVelocity`로 준다. 0.15초 동안 벽 쪽 입력을 무시한다. 착지하면 직전 벽 기억을 지운다 |
 
 - 점프 입력 하나로 벽 차기와 이단 점프가 같이 나가지 않는다. 벽 차기 조건을 먼저 본다.
+- 벽 차기의 벽 법선 쪽 속도는 0.15초 잠금 뒤에도 유지한다. 벽 쪽 입력, 충돌, 착지, 다른 이동기가 나오면 끝난다 (Humanoid의 공중 감속으로 12스터드에 못 미치는 것을 막는다).
+- 대시 중에 누른 점프는 대시가 끝날 때 처리한다.
+- `Fired`의 `direction`: `Denied`는 바라보는 방향, `Land`는 위쪽이다.
+- **Humanoid 입력은 `PreSimulation` 이후에 쓰면 무시된다** (2026-12-29 플레이 실측: `Humanoid.Jump = true`와 `Humanoid:Move`는 `RenderStepped`나 `PreAnimation`에서만 먹는다). 코드로 땅 점프를 시킬 때는 `Humanoid:ChangeState(Jumping)`을 쓴다. 속도 쓰기와 상태 바꾸기는 언제든 먹는다. 이 Studio 판에서는 `PlayerScripts`에 `PlayerModule`이 없다 (기본 조작을 `GetControls()`로 끌 수 없다).
 - 벽: `Builder`가 `kind = "wall"` 요소에 `WallId`(숫자, 요소의 `wallId`)를 단다. 한 벽이 여러 파트면 같은 번호다.
 - 입력은 Input Action System으로 받는다. 대시는 `InputAction` 하나에 키보드 왼쪽 Shift, 패드 X, 자체 터치 버튼(44px 이상, `UIButton`) 바인딩을 둔다. 점프는 내장 점프 입력을 읽는다. 정확한 방법은 A가 `rbx-input-action-system` 스킬을 열어 정한다.
 - 바깥에 알리는 것 (효과, 소리, HUD가 쓴다):

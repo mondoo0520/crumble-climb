@@ -54,3 +54,7 @@
 - `print`한 내용은 Studio 로그 파일(`%LOCALAPPDATA%\Roblox\logs\*_Studio_*_last.log`)에 `[FLog::CreatorOutput]` 줄로 바로 찍힌다. 한 줄이 1,000자쯤에서 잘린다. 내보내기 도구가 이 길을 쓴다.
 - 층 높이 40, 바닥판 두께 2면 바닥판 밑면이 38이라, 구멍 밑이 아닌 곳에서는 발이 33보다 높이 올라갈 수 없다 (키 5). 도착 발판을 34에서 30으로 내리고 오름 기둥을 뒀다.
 - Studio 베타 기능은 게시 서버에서 안 돌 수 있다. Character Controller Library의 맞춤 능력은 베타 동안 승인받은 게임만 게시 서버에서 쓸 수 있다 (2026-12-29 기준).
+- Humanoid 입력(`Humanoid.Jump = true`, `Humanoid:Move`)은 `PreSimulation`이나 `PostSimulation`에서 쓰면 무시된다. `RenderStepped`나 `PreAnimation`에서 써야 먹는다. `Humanoid:ChangeState(Jumping)`과 속도 쓰기는 언제든 먹는다 (2026-12-29 플레이 실측. 걷기 0 대 11.6스터드, 점프 0 대 7.31).
+- 이 Studio 판의 플레이에서는 `PlayerScripts`에 `PlayerModule`이 없다 (`RbxCharacterSounds`와 우리 폴더뿐). `PlayerModule:GetControls()`로 기본 조작을 끄는 코드는 못 쓴다. `WaitForChild("PlayerModule")`은 끝없이 기다린다.
+- 이동기 실측 (2026-12-29, 평지, 괄호는 계산값): 걷기 20.03 (20), 점프 높이 7.31 (7.2)·거리 11.0 (10.8), 이단 점프 높이 13.2 (13.2)·거리 17.75 (17.7), 바닥 대시 18.0 (18), 공중 대시 18.3 (18)·낙하 0.04 (0), 점프+대시 29.3 (28.8), 벽 차기 상승 6.89 (7)·거리 11.98 (12). `Config.Move`는 고치지 않았다.
+- 탑 한 채는 파트 약 185개 (층당 최대 25), Edit에서 조립 0.12초. 예산 1,600의 12%다.

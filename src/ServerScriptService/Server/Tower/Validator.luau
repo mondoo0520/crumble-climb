@@ -38,30 +38,64 @@ export type Context = {
 	validate: { MaxUse: number, TierUse: { { number } }, [string]: any },
 }
 
--- Fixed pieces and tolerances from the contract (section 2) that Config does not hold.
-local FIXED = {
-	StartSize = Vector3.new(10, 0.4, 10),
-	GoalSize = Vector3.new(12, 1, 12),
-	HoleClearHeight = 8, -- keep-out above the entry hole
-	GoalClearOffset = 1, -- keep-out above the goal starts this far over its top
-	Headroom = 6, -- free space above a platform
-	ChainHorizontal = 6,
-	ChainVertical = 1,
-	OnSurface = 0.5, -- how far a hop end may be from the surface it names
-}
+-- Free air a hop needs: a flat strip from a to b, between two heights.
+export type Air = { ax: number, az: number, bx: number, bz: number, low: number, high: number, radius: number }
+
 local EPSILON = 0.01
 
 local Validator = {}
 
--- The two pads the builder adds, as elements, so other code can measure against them.
+-- The fixed pieces the builder adds, as elements, so other code can measure against them.
 function Validator.startPad(ctx: Context): Element
-	local size = FIXED.StartSize
+	local size = Config.Tower.StartSize
 	return { kind = "platform", shape = "box", pos = ctx.start - Vector3.new(0, size.Y / 2, 0), size = size }
 end
 
 function Validator.goalPad(ctx: Context): Element
-	local size = FIXED.GoalSize
+	local size = Config.Tower.GoalSize
 	return { kind = "platform", shape = "box", pos = ctx.goal - Vector3.new(0, size.Y / 2, 0), size = size }
+end
+
+-- The pillar on the goal platform.
+function Validator.exitStep(): Element
+	return { kind = "platform", shape = "box", pos = Config.Tower.ExitStepLocal, size = Config.Tower.ExitStepSize }
+end
+
+-- How far feet at `y` can rise before the head hits the next floor's plate.
+-- Holds everywhere but in the open shaft above the goal platform.
+function Validator.room(y: number): number
+	return Config.Tower.UsableHeight - Config.Tower.CharacterHeight - y
+end
+
+function Validator.hopAir(hop: Hop, move: Reach.Move, radius: number): Air
+	local rise = math.min(Reach.maxRise(hop.kind, move, hop.power), math.max(Validator.room(hop.from.Y), 0))
+	return {
+		ax = hop.from.X,
+		az = hop.from.Z,
+		bx = hop.to.X,
+		bz = hop.to.Z,
+		low = math.min(hop.from.Y, hop.to.Y),
+		high = math.max(hop.from.Y + rise, hop.to.Y) + Config.Tower.CharacterHeight,
+		radius = radius,
+	}
+end
+
+-- Whether an upright element sticks into the air of a hop.
+function Validator.hits(air: Air, e: Element): boolean
+	if e.pos.Y + e.size.Y / 2 <= air.low or e.pos.Y - e.size.Y / 2 >= air.high then
+		return false
+	end
+	local t0, t1 = 0, 1
+	local function slab(p: number, d: number, center: number, half: number): boolean
+		if math.abs(d) < 1e-9 then
+			return math.abs(p - center) < half
+		end
+		local u, v = (center - half - p) / d, (center + half - p) / d
+		t0, t1 = math.max(t0, math.min(u, v)), math.min(t1, math.max(u, v))
+		return t0 < t1
+	end
+	return slab(air.ax, air.bx - air.ax, e.pos.X, e.size.X / 2 + air.radius)
+		and slab(air.az, air.bz - air.az, e.pos.Z, e.size.Z / 2 + air.radius)
 end
 
 -- Axis-aligned box of an element, including the full travel of a mover.
@@ -115,12 +149,12 @@ local function touches(p: Vector3, box: Box): boolean
 	if box.kind == "hazard" then
 		return false
 	end
-	return within(p, box, if box.kind == "wall" then box.low.Y else box.high.Y, FIXED.OnSurface)
+	return within(p, box, if box.kind == "wall" then box.low.Y else box.high.Y, Config.Validate.OnSurface)
 end
 
 local function supported(p: Vector3, boxes: { Box }): boolean
 	local half = Config.Tower.FloorSize / 2
-	if math.abs(p.Y) <= FIXED.OnSurface and math.abs(p.X) <= half and math.abs(p.Z) <= half then
+	if math.abs(p.Y) <= Config.Validate.OnSurface and math.abs(p.X) <= half and math.abs(p.Z) <= half then
 		return true -- the floor plate itself
 	end
 	for _, box in boxes do
@@ -137,14 +171,22 @@ function Validator.check(layout: Layout, ctx: Context): (boolean, { string })
 		table.insert(problems, string.format(format, ...))
 	end
 
-	local tower = Config.Tower
+	local tower, rules = Config.Tower, Config.Validate
 	local half = tower.FloorSize / 2
 	local holeHalf = tower.HoleSize / 2
 	local hole = tower.HoleLocal
 	local holeLow = Vector3.new(hole.X - holeHalf, 0, hole.Z - holeHalf)
-	local holeHigh = Vector3.new(hole.X + holeHalf, FIXED.HoleClearHeight, hole.Z + holeHalf)
-	local goalLow = ctx.goal + Vector3.new(-FIXED.GoalSize.X / 2, FIXED.GoalClearOffset, -FIXED.GoalSize.Z / 2)
-	local goalHigh = Vector3.new(ctx.goal.X + FIXED.GoalSize.X / 2, tower.FloorHeight, ctx.goal.Z + FIXED.GoalSize.Z / 2)
+	local holeHigh = Vector3.new(hole.X + holeHalf, tower.HoleClearHeight, hole.Z + holeHalf)
+	local goalLow = ctx.goal + Vector3.new(-tower.GoalSize.X / 2, tower.GoalClearOffset, -tower.GoalSize.Z / 2)
+	local goalHigh = Vector3.new(ctx.goal.X + tower.GoalSize.X / 2, tower.FloorHeight, ctx.goal.Z + tower.GoalSize.Z / 2)
+	local pillar = Validator.exitStep()
+	local pillarLow, pillarHigh = Validator.bounds(pillar)
+
+	-- The open shaft above the goal platform, shrunk so the whole body fits in it.
+	local function inShaft(p: Vector3): boolean
+		return math.abs(p.X - ctx.goal.X) <= tower.GoalSize.X / 2 - rules.BodyRadius
+			and math.abs(p.Z - ctx.goal.Z) <= tower.GoalSize.Z / 2 - rules.BodyRadius
+	end
 
 	-- Bounds and keep-out zones.
 	local boxes: { Box } = {}
@@ -167,6 +209,12 @@ function Validator.check(layout: Layout, ctx: Context): (boolean, { string })
 		if overlaps(low, high, goalLow, goalHigh) then
 			report("element %d blocks the space above the goal", i)
 		end
+		if overlaps(low, high, pillarLow, pillarHigh) then
+			report("element %d overlaps the exit step", i)
+		end
+		if (e.kind == "platform" or e.kind == "bouncer") and Validator.room(high.Y) < -EPSILON then
+			report("element %d is too high to stand on", i)
+		end
 	end
 	local budget = tower.MaxPartsPerFloor / 2
 	if #layout.elements > budget then
@@ -185,7 +233,7 @@ function Validator.check(layout: Layout, ctx: Context): (boolean, { string })
 		if box.kind ~= "platform" and box.kind ~= "bouncer" then
 			continue
 		end
-		local clearHigh = box.high + Vector3.new(0, FIXED.Headroom, 0)
+		local clearHigh = box.high + Vector3.new(0, rules.Headroom, 0)
 		for j, other in boxes do
 			if i == j then
 				continue
@@ -219,6 +267,15 @@ function Validator.check(layout: Layout, ctx: Context): (boolean, { string })
 		local use = Reach.use(hop, ctx.move)
 		if not (use <= ctx.validate.MaxUse) then
 			report("hop %d (%s) uses %.2f of the max reach", i, hop.kind, use)
+		elseif not (inShaft(hop.from) and inShaft(hop.to)) then
+			-- The full jump is cut short by the ceiling: what is left must still make the hop.
+			local under = Reach.use(hop, ctx.move, Validator.room(hop.from.Y))
+			if not (under <= ctx.validate.MaxUse) then
+				report("hop %d (%s) lacks head room", i, hop.kind)
+			end
+		end
+		if Validator.hits(Validator.hopAir(hop, ctx.move, rules.BodyRadius), pillar) then
+			report("hop %d goes through the exit step", i)
 		end
 		if hop.kind == "walk" then
 			local steps = math.ceil((hop.to - hop.from).Magnitude)
@@ -232,7 +289,7 @@ function Validator.check(layout: Layout, ctx: Context): (boolean, { string })
 		local after = hops[i + 1]
 		if after then
 			local d = after.from - hop.to
-			if math.sqrt(d.X * d.X + d.Z * d.Z) > FIXED.ChainHorizontal or math.abs(d.Y) > FIXED.ChainVertical then
+			if math.sqrt(d.X * d.X + d.Z * d.Z) > rules.ChainHorizontal or math.abs(d.Y) > rules.ChainVertical then
 				report("hop %d does not connect to hop %d", i, i + 1)
 			end
 		end
