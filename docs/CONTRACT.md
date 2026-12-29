@@ -125,8 +125,10 @@ Config.AntiCheat = { MinFloorSeconds = 3 }
 | `WT_Current` | number | 지금 도전 중인 층 (1~9, 9는 정상만 남음) |
 | `WT_Ghost` | boolean | 유령 여부 |
 | `WT_Place` | number | 완등 순위 (0이면 미완등) |
-| `WT_RoundCoins` | number | 이번 라운드에 받은 코인 |
+| `WT_RoundCoins` | number | 이번 라운드에 받은 코인 (합계) |
+| `WT_RoundBonus` | number | 그중 배수로 더 받은 몫 (M1은 늘 0) |
 | `WT_Coins` | number | 가진 코인 (M1은 접속 중에만 유지) |
+| `WT_FxTrail`, `WT_FxDash`, `WT_FxLand`, `WT_FxBell` | string | 장착한 치장 id (빈 글자는 기본). M3에서 상점이 쓴다. 이름만 잡아 둔다 |
 
 **탑 인스턴스의 속성** (B가 쓴다)
 - `Workspace.Tower.Floor<n>`: `Index`, `SectionId`, `Tier`, `State` (`"Ready"`, `"Warn"`, `"Collapsed"`).
@@ -139,7 +141,7 @@ Config.AntiCheat = { MinFloorSeconds = 3 }
 |---|---|---|---|
 | `FloorCleared` | 서버→클라 | `floor: number, coins: number` | 층 통과 연출용 |
 | `Notice` | 서버→클라 | `code: string, a: any?, b: any?` | `"Ghost"`, `"Finish"`, `"RoundStart"` 등 |
-| `RoundResult` | 서버→클라 | `rows: {{userId, name, floor, place, coins, ghost}}` | 결과 표 |
+| `RoundResult` | 서버→클라 | `rows: {{userId, name, floor, place, coins, bonus, ghost}}` | 결과 표. `coins`는 합계, `bonus`는 배수로 더 받은 몫 |
 | `HazardHit` | 클라→서버 | 없음 | 위험물에 닿아 클라이언트가 자기 캐릭터를 층 시작 발판으로 이미 옮겼다는 알림 (통계용). 0.5초에 1회 제한. M2부터 쓴다 |
 
 클라이언트가 보내는 값으로 보상이나 층을 정하지 않는다.
@@ -244,7 +246,13 @@ Round.forcePhase(phase: string): ()         -- debug only
 Reward.floor(player, n: number, ghost: boolean): number      -- returns coins granted
 Reward.finish(player, place: number): number
 Reward.resetRound(player): ()
+Reward.grant(player, base: number, reason: string): (number, number)   -- total granted, bonus part
+Reward.multiplier(player): number                            -- product of all sources; 1 in M1
+Reward.addMultiplierSource(name: string, fn: (Player) -> number): ()   -- passes, VIP, events plug in here (M3)
 ```
+- 코인은 `Reward.grant`에서만 더한다 (10절). `floor`와 `finish`도 안에서 `grant`를 부른다. `reason`은 `"floor"`, `"finish"`, `"place"`, `"attendance"`, `"purchase"`, `"debug"` 중 하나다.
+- 배수는 `grant` 안에서만 곱한다. 기본 코인과 배수로 더 받은 코인을 따로 센다 (`WT_RoundCoins`는 합계, `WT_RoundBonus`는 더 받은 몫).
+- 쓰는 쪽(`Reward.spend`)은 M3에서 더한다.
 
 ## 6. 이동기
 
@@ -302,6 +310,19 @@ Movement.setEnabled(on: boolean): ()  -- used during round transitions
 - 서비스 모듈은 `init()`과 `start()`를 가진다. `Server.Main`이 전부 `init`한 뒤 `start`한다. 서로 `require`해도 되지만 `init` 안에서 다른 서비스의 함수를 부르지 않는다.
 - 옛 API 대신 권장 API를 쓴다 (`docs/research/server-authority.md`의 표).
 - 스크립트를 쓸 때마다 문법 검사를 한다. 순수 로직은 Lune 테스트(`tools/`)를 같이 쓴다.
+
+## 10. 수익화 연결 (파트를 만들기 전에 본다)
+
+설계는 `PLAN.md` 8절이다. 파는 것은 겉모습과 코인뿐이고, 이동 능력·부활·층 건너뛰기는 팔지 않는다. 구매 유도는 팝업으로 띄우지 않고, 오르는 중에는 구매 글자를 보이지 않는다. 실제 상품은 사용자 동의 뒤에 만든다. 그 전에는 상품 id가 0이고 로벅스 칸은 화면에 나오지 않는다.
+
+| 파트 | 지금 잡아 둘 자리와 훅 |
+|---|---|
+| A 이동 | `Movement.Fired`가 위치와 방향을 준다. 효과 파트는 `WT_Fx*` 속성의 치장 id로 겉모습을 고른다. 능력 수치는 치장이나 상품에 따라 바뀌지 않는다 |
+| B 탑 | `Builder`의 `theme` 인자로 계절·행사 테마를 갈아 끼운다. 정상의 종은 친 사람의 `WT_FxBell`을 쓸 자리다 |
+| C 라운드·보상 | 코인은 `Reward.grant` 한곳에서만 더하고 배수는 거기서만 곱한다. 결과 행에 `coins`와 `bonus`를 나눠 담는다 (결과 창의 "2배였다면" 한 줄이 쓴다) |
+| C 데이터 (M3) | 저장 스키마: 코인, 가진 치장, 장착, 처리한 영수증 id. 상품 표 `Shared.Defs.Products` (`id = 0`이면 꺼짐). `ProcessReceipt`는 같은 영수증을 두 번 주지 않는다 |
+| D UI (M3) | 상점 탭(꼬리, 대시, 착지, 종소리, 묶음·패스), 결과 창 맨 아래 한 줄, 코인 표시. 임시 HUD도 코인 표시는 오른쪽 위 구석에 둔다 (나중 자리와 같다) |
+| E 광장 (M4) | 탑 입구로 가는 길 옆 상점 가판대와 입어 보기 자리. 임시 광장에서는 그 자리를 비워 둔다 |
 
 ## 9. 결정 기록
 

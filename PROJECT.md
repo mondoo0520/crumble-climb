@@ -20,6 +20,8 @@
 
 - Lune 0.11.2 (독립 Luau 실행기, winget `Lune.Lune`): `%LOCALAPPDATA%\Microsoft\WinGet\Packages\Lune.Lune_Microsoft.Winget.Source_8wekyb3d8bbwe\lune.exe`. 새 셸에서는 `lune`으로도 된다. 실행: `lune run tools/test_tower.luau`.
 - 순수 로직(도달 범위, 검증기, 구간 배치, 보상 계산)은 로컬에서 먼저 쓰고 Lune 테스트를 통과시킨 뒤 Studio에 넣는다.
+- Studio → `src/` 내보내기: `tools/studio_export.luau`를 `execute_luau`(Edit)로 돌리고 `node tools/pull.js <runId>`를 돌린다. 스크립트 내용이 Studio 로그 파일을 거쳐 오므로 손으로 다시 쓰지 않는다. 방법은 계약서 1절.
+- 임시 광장: `Workspace.Lobby`(속성 `Temp = true`)에 스폰 하나만 있다. 탑 자리(원점 둘레 48×48) 밖 (-18, 0.5, -52)에서 탑을 보고 선다. M4에서 진짜 광장으로 바꾼다.
 
 ## 사용자가 정한 것
 
@@ -46,4 +48,7 @@
 
 ## 배운 것
 
+- `execute_luau`에서 `HttpService`로 로컬 서버를 부를 수 없다. 이 체험의 에이전트 권한에서 네트워크가 꺼져 있고 HTTP 허용 목록이 비어 있다 (`get_permissions`). 켜려면 사용자가 Studio 설정을 바꿔야 해서 쓰지 않는다. `get_permissions`의 응답은 아주 길다. 꼭 필요할 때만 부른다.
+- `print`한 내용은 Studio 로그 파일(`%LOCALAPPDATA%\Roblox\logs\*_Studio_*_last.log`)에 `[FLog::CreatorOutput]` 줄로 바로 찍힌다. 한 줄이 1,000자쯤에서 잘린다. 내보내기 도구가 이 길을 쓴다.
+- 층 높이 40, 바닥판 두께 2면 바닥판 밑면이 38이라, 구멍 밑이 아닌 곳에서는 발이 33보다 높이 올라갈 수 없다 (키 5). 도착 발판을 34에서 30으로 내리고 오름 기둥을 뒀다.
 - Studio 베타 기능은 게시 서버에서 안 돌 수 있다. Character Controller Library의 맞춤 능력은 베타 동안 승인받은 게임만 게시 서버에서 쓸 수 있다 (2026-12-29 기준).
