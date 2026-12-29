@@ -15,6 +15,9 @@ Config.Move = {
 	WallKickHorizontal = 12, -- distance covered when back at kick height
 	WallKickVertical = 7, -- height gained by one kick
 	WallReach = 2.2, -- raycast length used to find a wall
+	WallKickLock = 0.15, -- seconds that input towards the wall is ignored after a kick
+	CoyoteTime = 0.1, -- seconds after walking off an edge in which a jump still counts as a ground jump
+	JumpBuffer = 0.1, -- seconds a jump press is remembered before landing
 }
 
 Config.Tower = {
@@ -27,10 +30,14 @@ Config.Tower = {
 	FirstFloorTag = "basic", -- floor 1 is always a plain-jump section
 	MaxPartsPerFloor = 200,
 	StartLocal = Vector3.new(-18, 0, -4), -- StartPad top center, floor-local
-	GoalLocal = Vector3.new(18, 34, 18), -- GoalPlatform top center, floor-local
+	GoalLocal = Vector3.new(18, 30, 18), -- GoalPlatform top center, floor-local (10 below the next floor: head room under its plate)
+	GoalPadHeight = 10, -- clear-check box above the goal platform: the whole shaft up to the next floor
+	ExitStepLocal = Vector3.new(14, 32.5, 14), -- center of the pillar on the goal platform's inner corner
+	ExitStepSize = Vector3.new(4, 5, 4), -- top at y=35: one jump from the goal, one more up through the hole
 	HoleLocal = Vector3.new(-18, 0, -18), -- entry hole center, floor-local
 	HoleSize = 12,
-	UsableHeight = 38,
+	UsableHeight = 38, -- underside of the next floor plate
+	CharacterHeight = 5, -- feet to head, used for head room checks
 }
 
 Config.Validate = {

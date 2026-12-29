@@ -19,14 +19,31 @@
 | `ServerScriptService.Server.Services.Round` | C | 라운드 진행, 층 통과 판정, 유령 |
 | `ServerScriptService.Server.Services.Reward` | C | 코인 계산과 지급 (M1은 메모리) |
 | `ServerScriptService.Server.Services.Debug` | C | 테스트 훅 |
+| `ServerScriptService.Server.Round.*` | C | 라운드 규칙의 순수 로직 (무너짐 일정, 보상 계산, 순위) |
 | `StarterPlayer.StarterPlayerScripts.Client.Main` | 리드 | 컨트롤러 부팅 |
 | `...Client.Controllers.Movement` | A | 이동기 효과, 입력 버튼 |
 | `...Client.Controllers.Obstacles` | B | 움직이는 장애물 계산, 위험물 닿음 처리 |
-| `...Client.Controllers.TempHud` | 리드 | M1 임시 표시 (M3에서 D의 HUD로 바꾼다) |
+| `...Client.Controllers.TempHud` | C (리드가 맡김) | M1 임시 표시 (M3에서 D의 HUD로 바꾼다) |
 | `Workspace.Lobby` | 리드(M1 임시), E(M4) | 광장 |
 | `Workspace.Tower` | B가 실행 중에 만든다 | 탑 |
 
-로컬 사본은 `src/` 아래에 인스턴스 경로대로 둔다 (예: `src/ReplicatedStorage/Shared/Reach.luau`). 확장자로 종류를 나타낸다: ModuleScript는 `.luau`, Script는 `.server.luau`, LocalScript는 `.client.luau`. 폴더는 Folder다. 순수 로직 모듈은 로컬에서 먼저 쓰고 Lune으로 테스트한 뒤 Studio에 넣는다. Studio에서 고친 스크립트는 그 묶음이 끝날 때 `src/`로 내보낸다.
+`Shared.Abilities`는 ModuleScript 하나다. 표에 없는 새 모듈이 필요하면 자기 담당 폴더 안에 만들고 보고에 적는다.
+
+로컬 사본은 `src/` 아래에 인스턴스 경로대로 둔다 (예: `src/ReplicatedStorage/Shared/Reach.luau`). 확장자로 종류를 나타낸다: ModuleScript는 `.luau`, Script는 `.server.luau`, LocalScript는 `.client.luau`. 폴더는 Folder다.
+
+**Studio와 `src/`를 맞추는 방법** (스크립트를 두 번 타이핑하지 않으려는 것이다)
+
+| 종류 | 먼저 쓰는 곳 | 옮기는 방법 |
+|---|---|---|
+| 순수 로직 (Roblox API 없음. `Reach`, `Abilities`, 구간, 검증기, 계획기, 라운드 규칙) | 로컬 `src/`. Lune 테스트(`tools/`)를 통과시킨다 | `multi_edit`로 Studio에 만든다 (새 스크립트는 `className`과 빈 `old_string`). 뒤에 고칠 때는 로컬과 Studio에 같은 수정을 한다 |
+| 그 밖 (서비스, 컨트롤러, 조립기) | Studio (`multi_edit`) | 내보내기로 `src/`에 받는다. 손으로 다시 쓰지 않는다 |
+
+내보내기 (Studio → `src/`, 출력 토큰이 들지 않는다):
+1. `tools/studio_export.luau`의 내용을 `execute_luau`(Edit)로 돌린다. `"<runId> <개수>"`가 돌아온다. 스크립트 내용은 Studio 로그 파일에 찍힌다.
+2. `node tools/pull.js <runId>`를 돌린다. 로그에서 읽어 `src/`에 쓴다. 로컬에만 있는 파일은 `not in Studio`로, Studio와 다르면서 커밋 안 된 로컬 수정이 있는 파일은 충돌로 알려 주고 덮어쓰지 않는다 (`--dry`는 보고만, `--force`는 덮어쓰기).
+3. 순수 로직을 Studio에 넣은 뒤에도 1~2를 돌려 `same`인지 본다. 다르면 옮기다 틀린 것이다.
+
+내보내기는 자기 담당 파일만 보지 않고 관리 경로 전체를 받는다. 다른 파트의 파일이 바뀌었다고 나와도 되돌리거나 고치지 않는다. 커밋은 리드가 한다.
 
 ## 2. 탑의 좌표와 치수
 
@@ -41,17 +58,18 @@
 | 바닥판 `Plate` | 윗면 y=0, 두께 2 | 48×2×48 | 2층부터는 입구 구멍이 뚫려 있다 |
 | 입구 구멍 | 중심 (-18, 0, -18) | 12×12 | 아래층 도착 발판 바로 위 |
 | 시작 발판 `StartPad` | 윗면 중심 (-18, 0, -4) | 10×0.4×10 | 다시 나오는 자리. 캐릭터는 이 위 3스터드에 놓는다 |
-| 도착 발판 `GoalPlatform` | 윗면 중심 (18, 34, 18) | 12×1×12 | 위층 입구 구멍의 6스터드 아래 |
-| 통과 판정 `GoalPad` | 도착 발판 윗면 위 | 12×4×12, 안 보임, 충돌 없음 | 닿으면 층 통과 |
-| 오름 계단 | 도착 발판 위, 로컬 (22, 34~37, 22) 쪽 모서리 | 4×3×4 | 위층으로 올라서기 쉽게 |
+| 도착 발판 `GoalPlatform` | 윗면 중심 (18, 30, 18) | 12×1×12 | 위층 입구 구멍의 10스터드 아래. 구멍 바로 밑이라 이 위에서만 머리 위가 뚫려 있다 |
+| 통과 판정 `GoalPad` | 도착 발판 윗면부터 위층 바닥까지 | 12×10×12, 안 보임, 충돌 없음 | 이 상자 안에 들어오면 층 통과 |
+| 오름 기둥 `ExitStep` | 중심 (14, 32.5, 14). 도착 발판의 탑 안쪽 모서리 | 4×5×4 (윗면 y=35) | 도착 발판 → 기둥 → 구멍을 지나 위층 바닥. 위층 시작 발판 쪽으로 붙어 있다 |
 
-- 구간 생성기가 쓸 수 있는 공간: `x`, `z` -24~24, `y` 0~38. 비워야 하는 곳: 입구 구멍 위 (x -24~-12, z -24~-12, y 0~8), 도착 발판 위 (x 12~24, z 12~24, y 35~40).
+- 머리 높이: 위층 바닥판 밑면이 y=38이다. 캐릭터 키를 5로 잡으면 구멍 밑(x 12~24, z 12~24)이 아닌 곳에서는 발이 y=33까지만 올라간다. 도착 발판이 y=30인 이유다 (2026-12-29에 34에서 30으로 고쳤다).
+- 구간 생성기가 쓸 수 있는 공간: `x`, `z` -24~24, `y` 0~38. 비워야 하는 곳: 입구 구멍 위 (x -24~-12, z -24~-12, y 0~8), 도착 발판 위 (x 12~24, z 12~24, y 31~40). 오름 기둥은 고정물이라 구간의 마지막 hop이 기둥을 지나가면 안 된다.
 - 정상: 8층 위 (y = Origin.Y + 320)에 구멍 뚫린 판과 종. `SummitPad`(중심 (0, 0, 0) 로컬, 12×6×12, 안 보임)에 닿으면 완등.
 - 1층은 광장 바닥과 같은 높이라 옆에서 걸어 들어온다. 라운드 시작 전에는 `Gate`(반투명 벽)가 1층 둘레를 막는다.
 
 ## 3. 설정 (`Shared.Config`)
 
-수치는 여기에만 둔다. 다른 모듈에 숫자를 박지 않는다.
+수치는 여기에만 둔다. 다른 모듈에 숫자를 박지 않는다. 아래는 처음 정한 값의 요약이고, 지금 값과 전체 항목은 `src/ReplicatedStorage/Shared/Config.luau`가 기준이다 (`Tower.GoalLocal`은 (18, 30, 18)로 바뀌었고 `GoalPadHeight`, `ExitStepLocal`, `ExitStepSize`, `CharacterHeight` 등이 더해졌다).
 
 ```lua
 Config.Move = {
@@ -139,6 +157,8 @@ Reach.use(hop, move): number                                       -- share of m
 `kind`: `"walk"`, `"jump"`, `"double"`, `"dash"`, `"dashjump"`, `"doubledash"`, `"wall"`, `"bounce"`.
 - `jump`: 속도 × 체공 시간. `double`: 두 번째 점프를 가장 유리한 때 쓴 값. `dash`: 바닥 대시 뒤 낙하까지. `dashjump`: 점프 + 공중 대시(대시 중에는 높이를 잃지 않는다). `doubledash`: 이단 점프 + 공중 대시. `wall`: 벽 차기 한 번(수평 `WallKickHorizontal`, 상승 `WallKickVertical`). `bounce`: 튕김 발판(`hop.power` 높이).
 - 실측값과 다르면 `Config.Move`를 고친다. 식을 고치지 않는다.
+- `maxDistance`와 `maxRise`는 마지막에 선택 인자 `power`를 받는다 (`bounce`용).
+- `walk`는 이어진 바닥을 걷는 것이다. 거리 제한이 없고 오르막은 안 된다. 한 발판 위에서 가로지르는 거리가 5를 넘으면 `walk` hop을 넣는다 (hop 연결 한도가 6이다).
 
 ### 5.2 구간 생성기 `Server.Tower.Sections.<Id>` (순수 로직)
 ```lua
@@ -172,6 +192,7 @@ Hop = { from = Vector3, to = Vector3, kind = "jump", power = number? }
 - 좌표는 층 로컬. `hops`는 시작 발판에서 도착 발판까지 끊기지 않고 이어져야 한다 (앞 hop의 `to`와 다음 hop의 `from`이 같은 발판 위).
 - 생성기는 인스턴스를 만들지 않는다. `Vector3`와 `ctx.rng`만 쓴다 (Lune에서 돌아가야 한다).
 - 요소 수는 층당 파트 예산(200)의 절반 이하로 잡는다.
+- `cylinder`는 세워진 원기둥이고 `size = (지름, 높이, 지름)`이다. `Builder`가 Roblox 원기둥 방향(X축)에 맞게 돌려 놓는다.
 
 ### 5.3 `Server.Tower.Validator`, `Planner`, `Builder`
 ```lua
