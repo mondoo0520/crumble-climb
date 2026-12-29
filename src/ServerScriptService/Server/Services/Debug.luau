@@ -1,7 +1,8 @@
 --!strict
--- Test hook, Studio only: ServerStorage.WT_Debug:Invoke(op, a, b). Ops: docs/CONTRACT.md 7,
--- plus "fast". Every result is a plain table that JSONEncode accepts.
+-- Test hook, Studio only: ServerStorage.WT_Debug:Invoke(op, a, b, c). Ops: docs/CONTRACT.md 7
+-- and 12.5. Every result is a plain table that JSONEncode accepts.
 
+local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
 
@@ -26,7 +27,7 @@ local function snapshot(): any
 	return result
 end
 
-local ops: { [string]: (any, any) -> any } = {}
+local ops: { [string]: (any, any, any) -> any } = {}
 
 function ops.state()
 	return snapshot()
@@ -80,18 +81,83 @@ function ops.bot(count: any)
 	return { ok = true, added = wanted }
 end
 
+-- M3 ops (CONTRACT 12.5). They reach the other services through their own functions, so the
+-- rules are the same as for a real player. A missing service answers ok = false.
+local function need(name: string): any
+	local module = script.Parent:FindFirstChild(name)
+	assert(module and module:IsA("ModuleScript"), `service missing: {name}`)
+	return require(module) :: any
+end
+
+local function playerOf(userId: any): Player
+	return assert(Players:GetPlayerByUserId(tonumber(userId) or 0), "no such player")
+end
+
+function ops.profile(userId: any)
+	local profile = need("Data").debug.snapshot(playerOf(userId))
+	return { ok = profile ~= nil, profile = profile }
+end
+
+function ops.reload(userId: any)
+	return { ok = need("Data").debug.reload(playerOf(userId)) }
+end
+
+function ops.grant(userId: any, amount: any)
+	local total = need("Reward").grant(playerOf(userId), assert(tonumber(amount), "grant needs a number"), "debug")
+	return { ok = true, granted = total }
+end
+
+function ops.spend(userId: any, amount: any)
+	return { ok = need("Reward").spend(playerOf(userId), assert(tonumber(amount), "spend needs a number"), "debug") }
+end
+
+function ops.day(offset: any)
+	need("Attendance").debug.setDayOffset(tonumber(offset) or 0)
+	return { ok = true, offset = tonumber(offset) or 0 }
+end
+
+function ops.stamp(userId: any)
+	local ok, day, coins, reason = need("Attendance").debug.claim(playerOf(userId))
+	return { ok = ok, day = day, coins = coins, reason = reason }
+end
+
+function ops.title(userId: any, titleId: any)
+	local ok, reason = need("Progress").equipTitle(playerOf(userId), tostring(titleId or ""))
+	return { ok = ok, reason = reason }
+end
+
+function ops.buy(userId: any, id: any)
+	local ok, reason = need("Shop").debug.buy(playerOf(userId), tostring(id))
+	return { ok = ok, reason = reason }
+end
+
+function ops.equip(userId: any, id: any)
+	local ok, reason = need("Shop").debug.equip(playerOf(userId), tostring(id))
+	return { ok = ok, reason = reason }
+end
+
+function ops.receipt(userId: any, productKey: any, purchaseId: any)
+	local result = need("Purchase").debug.receipt(playerOf(userId), tostring(productKey), tostring(purchaseId))
+	return { ok = result == "granted", result = result }
+end
+
+function ops.own(userId: any, passKey: any, owned: any)
+	need("Purchase").debug.setOwned(playerOf(userId), tostring(passKey), owned == true)
+	return { ok = true, owned = owned == true }
+end
+
 function Debug.init()
 	if not RunService:IsStudio() then
 		return
 	end
 	local hook = Instance.new("BindableFunction")
 	hook.Name = HOOK
-	hook.OnInvoke = function(op: any, a: any, b: any): any
+	hook.OnInvoke = function(op: any, a: any, b: any, c: any): any
 		local handler = ops[op]
 		if not handler then
 			return { ok = false, error = `unknown op {op}` }
 		end
-		local ok, result = pcall(handler, a, b)
+		local ok, result = pcall(handler, a, b, c)
 		if not ok then
 			return { ok = false, error = tostring(result) }
 		end

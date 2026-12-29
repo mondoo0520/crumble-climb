@@ -474,6 +474,23 @@ Shop.debug.equip(player, id: string): (boolean, string)
 - 효과 줄이기 설정은 `Effects` 컨트롤러가 플레이어 속성 `WT_ReduceFx`(클라이언트가 자기 것에 쓴다)를 읽어 남의 효과를 끈다. 입어 보기는 `WT_FxDebug`와 같은 길을 쓰는 `Effects.preview(name, styleId)`를 I가 `Effects` 주인(리드)에게 요청하면 리드가 넣는다.
 - 큰 화면을 만들기 전에 HTML 목업 한 장(`docs/ui/mockup.html`)으로 세 화면 크기의 배치를 먼저 잡는다.
 
+### 12.5 M3에서 확정한 것 (2026-12-29, 리드 확인)
+
+- 하위 에이전트는 셸 명령(Lune, node, 내보내기)을 돌리지 않는다. 파일과 Studio 편집만 하고, 돌려야 할 명령을 보고에 적는다. 테스트 실행과 Studio 내보내기는 리드가 한다.
+- 라운드 (리드): `Round.Ended` 신호가 판마다 한 번 결과 행(`RoundResult`와 같은 행)을 준다. 플레이어 속성 `WT_InTower`는 이번 판에 탑에 들어간 뒤 true다 (메뉴 숨김 기준).
+- 효과 (리드): `Effects.preview(name, styleId): boolean`(입어 보기), 자기 플레이어 속성 `WT_ReduceFx`가 true면 남의 효과를 그리지 않는다.
+- `Services.Data`에 더 있는 것: `Data.flush(player): boolean`(바로 저장, 기다린다), `Data.sync(player)`(`ProfileSync`만 다시 보낸다), `Data.Closed` 신호(마지막 저장 끝), `Data.today()`(UTC 날짜 번호). `Data.update`에 준 함수가 오류를 내면 프로필을 전부 되돌린다.
+- `ProfileSync.passes`는 `Data`가 `Defs.Products`를 **배열**로 보고 `kind == "pass"`인 줄마다 `Purchase.owns(player, key)`를 물어 채운다. 패스 소유가 바뀌면 H가 `Data.sync(player)`를 부른다.
+- `Reward.grant(player, base, reason, sku?)`: `sku`는 분석에 남는 상품 이름이다 (코인 묶음 이름). `Reward.spend`의 `reason`도 분석의 상품 이름으로 남으니 치장 id를 넣는다.
+- `WT_RoundCoins`와 `WT_RoundBonus`는 플레이 보상(`floor`, `finish`, `place`)만 센다. 출석, 구매, 테스트 코인은 빠진다.
+- `Progress.equipTitle`의 이유: `"ok"`, `"notReady"`, `"unknown"`, `"notOwned"`. 1등은 결과 표에 둘 이상 있을 때만 승리로 센다 (`Config.Progress.WinMinPlayers`).
+- 레벨: n에서 n+1까지 `60 + 150 × (n − 1)` 경험치. 레벨 2는 누적 60, 레벨 10은 5,940, 상한은 50. 상한에서는 `WT_Xp`와 `WT_XpNext`가 0이다 (UI는 이것으로 최고 레벨을 안다).
+- 출석: 60, 80, 100, 120, 140, 160, 240 (합 900). 레벨에 따라 고르게 늘어 레벨 50에서 2배. 하루를 걸러도 칸은 이어진다.
+- 칭호 id: `first_finish`, `finish_10`, `clean_finish`, `wins_5`, `floors_100`, `stamps_7` (이름과 조건은 `Shared.Defs.Levels`).
+- 저장소 이름: 실제 게임 `Profiles`, Studio에서 API 접근이 켜져 있을 때 `Profiles_Studio`. 불러오기에 실패하면 내보내지 않고 60초마다 다시 시도하며, 그동안 번 코인은 들고 있다가 넣는다.
+- `Settings` 리모트는 초당 8회(한꺼번에 16회)를 넘으면 버린다. UI는 슬라이더를 놓을 때 한 번 보낸다.
+- 테스트 훅 `WT_Debug`에 더한 op (인자는 `a, b, c`): `"profile", userId` / `"reload", userId`(저장하고 다시 불러오기) / `"grant", userId, n` / `"spend", userId, n` / `"day", n`(오늘을 n일 뒤로) / `"stamp", userId`(출석) / `"title", userId, id` / `"buy", userId, id` / `"equip", userId, id` / `"receipt", userId, 상품 키, 구매 id` / `"own", userId, 패스 키, boolean`. 날짜를 옮겼으면 끝나고 `"day", 0`으로 되돌린다.
+
 ## 9. 결정 기록
 
 근거는 `docs/research/movement.md`와 `docs/research/server-authority.md`에 있다. 2026-12-29에 리드가 정했다.

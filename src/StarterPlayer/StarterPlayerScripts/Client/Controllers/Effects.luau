@@ -71,6 +71,9 @@ local function onFired(name: string, info: { position: Vector3, direction: Vecto
 end
 
 local function onReceived(userId: number, name: string, position: Vector3, direction: Vector3?)
+	if player:GetAttribute("WT_ReduceFx") == true then
+		return -- settings: the effects of others are off, the own ones stay
+	end
 	local sender = Players:GetPlayerByUserId(userId)
 	if not sender or not SLOTS[name] then
 		droppedGone += 1
@@ -149,6 +152,18 @@ local function installDebug()
 		return { ok = false, error = "unknown op" }
 	end
 	hook.Parent = player
+end
+
+-- Shop try-on: plays one effect at the own character with the given look, whatever is equipped.
+function Effects.preview(name: string, styleId: string): boolean
+	local target = renderer
+	local root = rootOf(player)
+	if not target or not root or not SLOTS[name] then
+		return false
+	end
+	local look = root.CFrame.LookVector
+	target.play(name, Styles.get(styleId), root.Position, if name == "WallKick" then -look else look, root, os.clock())
+	return true
 end
 
 function Effects.init()

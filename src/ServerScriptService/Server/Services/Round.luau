@@ -8,6 +8,7 @@ local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
+local Signal = require(ReplicatedStorage.Shared.Signal)
 local RewardMath = require(script.Parent.Parent.Round.RewardMath)
 local State = require(script.Parent.Parent.Round.State)
 local Reward = require(script.Parent.Reward)
@@ -68,6 +69,9 @@ local lastError = ""
 
 local Round = {}
 
+-- Fires once per round with the result rows (same rows as the RoundResult remote).
+Round.Ended = Signal.new()
+
 -- Warns once per message, so a fault inside the poll does not flood the log.
 local function report(where: string, err: any)
 	local text = `[Round] {where}: {err}`
@@ -111,6 +115,7 @@ local function syncPlayer(player: Player)
 	player:SetAttribute("WT_Current", if record then record.current else 1)
 	player:SetAttribute("WT_Ghost", if record then record.ghost else false)
 	player:SetAttribute("WT_Place", if record then record.place else 0)
+	player:SetAttribute("WT_InTower", if record then record.entered else false) -- the HUD hides menus while this is true
 end
 
 -- Moving characters --------------------------------------------------------
@@ -183,7 +188,9 @@ local function startPhase(phase: string)
 		tower.openGate()
 		Net.get("Notice"):FireAllClients("RoundStart")
 	elseif phase == "Ending" then
-		Net.get("RoundResult"):FireAllClients(State.rows(state))
+		local rows = State.rows(state)
+		Net.get("RoundResult"):FireAllClients(rows)
+		Round.Ended:Fire(rows)
 		for _, player in Players:GetPlayers() do
 			local record = state.records[player.UserId]
 			if record and record.entered then
@@ -289,6 +296,9 @@ local function sample(player: Player, now: number)
 		active and current < SUMMIT and tower.inGoal(current, position),
 		active and current == SUMMIT and not record.done and tower.inSummit(position)
 	)
+	if player:GetAttribute("WT_InTower") ~= record.entered then
+		player:SetAttribute("WT_InTower", record.entered) -- entering queues no command, so publish it here
+	end
 end
 
 local function step()

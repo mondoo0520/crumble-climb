@@ -321,8 +321,30 @@ Config.Effects = {
 }
 
 -- M3: owners in CONTRACT section 12. Each part fills its own table.
-Config.Data = {}
-Config.Progress = {}
+Config.Data = {
+	StoreName = "Profiles",
+	StudioStoreName = "Profiles_Studio", -- play tests with API access on never touch live data
+	AutosaveInterval = 60, -- seconds between saves while there are changes
+	LockRefresh = 90, -- same without changes, to keep the session lock fresh
+	LockExpiry = 180, -- a lock this old belongs to a dead server
+	LockAttempts = 35, -- together with the delay: longer than LockExpiry
+	LockRetryDelay = 6,
+	RetryAttempts = 5, -- store calls per load or save
+	RetryDelay = 1, -- doubles after each failure
+	RetryMaxDelay = 8,
+	FailedSaveDelay = 20, -- before the next autosave after a failed one
+	ReloadDelay = 60, -- before a failed load is tried again
+	SaveTick = 5,
+	CloseTimeout = 25, -- the engine allows 30 seconds at shutdown
+	SyncInterval = 0.25, -- at most one ProfileSync per player in this time
+	SettingsRate = 8, -- Settings remote: calls per second and player
+	SettingsBurst = 16,
+}
+Config.Progress = {
+	PlayReasons = { floor = true, finish = true, place = true }, -- these get multipliers and give xp
+	WinMinPlayers = 2, -- a first place counts as a win only when this many took part
+	AttendanceInterval = 0.5, -- Attendance remote: seconds between calls
+}
 Config.Shop = {}
 Config.Ui = {}
 
