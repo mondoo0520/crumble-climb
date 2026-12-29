@@ -320,4 +320,10 @@ Config.Effects = {
 	},
 }
 
+-- M3: owners in CONTRACT section 12. Each part fills its own table.
+Config.Data = {}
+Config.Progress = {}
+Config.Shop = {}
+Config.Ui = {}
+
 return Config

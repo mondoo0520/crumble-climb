@@ -373,6 +373,107 @@ Movement.setEnabled(on: boolean): ()  -- used during round transitions
 - 테스트 훅 (Studio 전용, 클라이언트): `Players.LocalPlayer.WT_ObstacleDebug:Invoke(op)`의 op는 `"state"`, `"carry"`, `"spin"`, `"hazard"`, `"bounce"`, `"vanish"`. `WT_FxDebug:Invoke(op, value)`의 op는 `"state"`, `"play"`(효과 이름), `"style"`(id), `"burst"`(개수).
 - 로컬 테스트: `lune run tools/test_tower.luau <구간 id>`로 구간 하나씩 돌린다 (`none`은 구간을 뺀 나머지). 한 번에 전부 돌리면 20분쯤 걸린다. `tools/test_geometry.luau`, `tools/test_themes.luau`가 새로 있다.
 
+## 12. M3 분담과 추가 약속 (성장·저장·상점·UI)
+
+설계는 `PLAN.md` 5.5절, 7.3절, 7.5절, 8절이다. 리드가 미리 넣은 것: `Net`의 리모트 6개, `Server.Main`과 `Client.Main`의 시작 순서, `Config`의 빈 표 4개(`Data`, `Progress`, `Shop`, `Ui`), 폴더 `Shared.Defs`와 `Server.Data`, 테스트 하네스의 전역 몇 개.
+
+| 파트 | 가진 경로 (여기만 고친다) |
+|---|---|
+| G 저장·성장 | `Server.Data.{Schema, Session, AttendanceMath, LevelMath}`(순수 로직), `Server.Services.{Data, Reward, Progress, Attendance}`, `Shared.Defs.{Levels, Attendance}`, `Config.Data`, `Config.Progress`, `tools/test_data.luau` |
+| H 상점·상품 | `Shared.Defs.{Cosmetics, Products}`, `Server.Data.{ShopRules, Receipts}`(순수 로직), `Server.Services.{Shop, Purchase, Nameplate}`, `Client.Controllers.Effects.Styles`(치장 모양 줄 추가), `Config.Shop`, `tools/test_shop.luau` |
+| I UI | `Client.Controllers.Profile`, `Client.Controllers.HUD`와 그 아래 전부, `Config.Ui`, `docs/ui/` |
+| 리드 | `Config`의 다른 표, `Net`, `Main` 둘, `Services.Debug`(새 op는 리드가 각 서비스의 `debug` 표에 연결한다), `Client.Controllers.TempHud`(HUD가 되면 순서 표에서 뺀다) |
+
+### 12.1 저장 데이터 (스키마 버전 1)
+
+```lua
+type Profile = {
+	version: number,                 -- 1
+	coins: number,
+	xp: number,
+	owned: { [string]: boolean },    -- cosmetic id -> true
+	equipped: { trail: string, dash: string, land: string, bell: string }, -- "" is the default look
+	title: string,                   -- equipped title id, "" for none
+	titles: { [string]: boolean },   -- earned title ids
+	stats: { rounds: number, floors: number, finishes: number, wins: number, cleanFinishes: number, hits: number },
+	weekly: { week: number, floors: number },
+	attendance: { day: number, lastDay: number },   -- day: stamps taken in this 7-day cycle; lastDay: UTC day number of the last stamp
+	settings: { sensitivity: number, sound: number, music: number, reduceFx: boolean },
+	receipts: { string },            -- last purchase ids that were granted, newest last, capped
+}
+```
+
+- 키는 `"User_" .. UserId`, 저장소 이름은 `Config.Data.StoreName`. `UpdateAsync`의 콜백은 두 번째 값으로 `{UserId}`를 돌려준다 (자동 삭제 요청 대응).
+- 저장 래퍼: 재시도와 간격, 세션 잠금, 주기 저장, 나갈 때 저장, `BindToClose`. 순수 로직(`Server.Data.Session`)은 저장소를 인자로 받아 Lune에서 가짜 저장소로 시험한다.
+- Studio에서 API 접근이 꺼져 있으면 메모리로 돈다. 그때 플레이어 속성 `WT_DataMode`는 `"memory"`, 아니면 `"store"`다. 메모리 모드에서도 테스트 훅의 다시 들어오기(`Data.debug.reload`)는 같은 서버 안에서 값이 유지돼야 한다.
+- 불러오기가 실패하면 그 플레이어의 저장을 막는다 (빈 값으로 덮어쓰지 않는다). 속성 `WT_DataReady`가 true가 된 뒤에만 지급·구매·출석을 받는다.
+
+### 12.2 서버 모듈 약속
+
+```lua
+-- Services.Data (G)
+Data.get(player): Profile?                              -- nil until loaded
+Data.update(player, fn: (Profile) -> ()): boolean       -- false when not loaded; marks dirty, sends ProfileSync
+Data.Loaded: Signal (player, profile)
+Data.Changed: Signal (player)
+Data.debug.reload(player): boolean                      -- save, drop, load again (rejoin without leaving)
+Data.debug.snapshot(player): Profile?
+
+-- Services.Reward (G takes it over from M1; the M1 functions stay)
+Reward.grant(player, base, reason): (number, number)   -- coins now live in the profile
+Reward.spend(player, amount: number, reason: string): boolean
+Reward.Granted: Signal (player, total: number, base: number, reason: string)
+
+-- Services.Progress (G)
+Progress.level(player): number
+Progress.award(player, titleId: string): boolean       -- false when already earned
+Progress.onRoundResult(...)                            -- G decides the arguments and wires it to Round's result
+
+-- Services.Attendance (G)
+Attendance.addBonusSource(name: string, fn: (Player) -> number): ()   -- VIP plugs in here (H)
+Attendance.debug.setDayOffset(days: number): ()
+
+-- Services.Purchase (H)
+Purchase.enabled(key: string): boolean                 -- false while the product id is 0
+Purchase.owns(player, passKey: string): boolean        -- cached; false while disabled
+Purchase.debug.receipt(player, productKey: string, purchaseId: string): string   -- "granted" | "duplicate" | "notReady" | "unknown"
+Purchase.debug.setOwned(player, passKey: string, owned: boolean): ()
+
+-- Services.Shop (H)
+Shop.debug.buy(player, id: string): (boolean, string)
+Shop.debug.equip(player, id: string): (boolean, string)
+```
+
+- 배수(`Reward.addMultiplierSource`)는 플레이 보상(`"floor"`, `"finish"`, `"place"`)에만 곱한다. `"attendance"`, `"purchase"`, `"debug"`에는 곱하지 않는다. 출석의 VIP 1.5배는 `Attendance.addBonusSource`로 따로 붙는다.
+- 경험치는 플레이 보상으로 받은 기본 코인만큼 오른다 (`Reward.Granted`의 `base`). 산 코인과 출석 코인은 경험치가 아니다.
+- 코인이 들어오고 나갈 때 `AnalyticsService:LogEconomyEvent`를 남긴다 (G, `Reward` 안에서). Studio에서 실패해도 게임은 계속 돈다.
+- 구매: `MarketplaceService.ProcessReceipt`는 H만 건다. 프로필이 아직 없으면 `NotProcessedYet`을 돌려준다. 같은 `PurchaseId`는 한 번만 지급한다 (`profile.receipts`에 넣는 것과 코인 지급을 같은 `Data.update` 안에서 한다). 상품 id가 0이면 구매 창을 띄우는 코드는 아무 일도 하지 않는다.
+- 서비스끼리는 `start` 이후에만 서로의 함수를 부른다. 상대 모듈이 없어도 자기 파트는 돌아야 한다 (`pcall(require)`로 받고 없으면 경고 한 줄).
+
+### 12.3 클라이언트가 받는 상태
+
+| 통로 | 내용 |
+|---|---|
+| 플레이어 속성 (서버가 쓴다) | `WT_Coins`, `WT_Level`, `WT_Xp`(이 레벨에서 쌓은 양), `WT_XpNext`(이 레벨에 필요한 양), `WT_Title`(장착한 칭호 id), `WT_FxTrail`, `WT_FxDash`, `WT_FxLand`, `WT_FxBell`(장착한 치장 id, 모두에게 복제), `WT_Vip`, `WT_DataReady`, `WT_DataMode` |
+| `ProfileSync:FireClient(player, snapshot)` | 불러온 직후와 바뀔 때마다. `{ owned = {id...}, titles = {id...}, equipped = {trail, dash, land, bell}, title, attendance = {day, claimable: boolean, nextIn: number(초)}, settings = {...}, passes = {[key] = true}, stats = {...} }` |
+| `Shop:FireServer(op, id)` | `op`: `"buy"`(치장 id), `"equip"`(치장 id), `"unequip"`(자리 이름), `"title"`(칭호 id, `""`는 해제). 가격과 소유는 서버가 표에서 본다 |
+| `ShopResult:FireClient(player, op, id, ok, reason)` | `reason`: `"ok"`, `"coins"`(모자람), `"owned"`, `"notOwned"`, `"unknown"`, `"locked"`(패스 전용), `"busy"`(너무 빠름), `"notReady"` |
+| `Attendance:FireServer()` | 오늘 도장 받기 |
+| `AttendanceResult:FireClient(player, ok, day, coins, reason)` | `reason`: `"ok"`, `"already"`, `"notReady"` |
+| `Settings:FireServer(key, value)` | `key`: `"sensitivity"`(0.2~3), `"sound"`(0~1), `"music"`(0~1), `"reduceFx"`(boolean). 서버가 범위를 자르고 저장한다 |
+
+- 표(`Shared.Defs`)는 클라이언트도 읽는다. `Defs.Cosmetics`의 한 줄: `{ id, slot = "trail"|"dash"|"land"|"bell", name(한국어), price(코인) 또는 pass(패스 키), order }`. `Defs.Products`의 한 줄: `{ key, kind = "pass"|"product", id = 0, robux(예정가), name, coins? }`. `id`가 0인 상품과 그 상품에 딸린 치장은 화면에 나오지 않는다.
+- 치장 id는 `Effects.Styles`의 id와 같다. 종소리(`bell`)는 M3에서는 사고 장착하는 것까지만 되고 소리는 M4에서 붙는다.
+- 구매 창(`PromptGamePassPurchase`, `PromptProductPurchase`)은 플레이어가 상점의 로벅스 칸을 눌렀을 때 클라이언트가 직접 띄운다. 그 밖의 어디에서도 띄우지 않는다.
+
+### 12.4 UI
+
+- `Client.Controllers.Profile`: `ProfileSync`와 속성을 모아 `Profile.get()`, `Profile.Changed`(신호)로 내준다. 창들은 이것만 본다.
+- `Client.Controllers.HUD`: 아래에 `UiKit`(버튼, 판, 탭, 카드, 막대, 알림), `Icons`(아이콘 함수), 그리고 창마다 모듈 하나. 전역 `UIScale` 하나, `ScreenInsets`로 안전 영역, 터치 버튼 44px 이상, 버튼 안내는 `UserInputService.PreferredInput`으로 고른다.
+- 오르는 중(라운드가 `Active`이고 탑 안에 들어간 뒤)에는 상점·출석·설정 버튼과 구매 글자가 화면에 없다. 떠 있는 HUD는 화면의 10% 이하가 목표, 상한 15%.
+- 효과 줄이기 설정은 `Effects` 컨트롤러가 플레이어 속성 `WT_ReduceFx`(클라이언트가 자기 것에 쓴다)를 읽어 남의 효과를 끈다. 입어 보기는 `WT_FxDebug`와 같은 길을 쓰는 `Effects.preview(name, styleId)`를 I가 `Effects` 주인(리드)에게 요청하면 리드가 넣는다.
+- 큰 화면을 만들기 전에 HTML 목업 한 장(`docs/ui/mockup.html`)으로 세 화면 크기의 배치를 먼저 잡는다.
+
 ## 9. 결정 기록
 
 근거는 `docs/research/movement.md`와 `docs/research/server-authority.md`에 있다. 2026-12-29에 리드가 정했다.

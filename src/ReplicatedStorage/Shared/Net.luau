@@ -9,7 +9,20 @@ local Net = {}
 
 local REMOTE_FOLDER = "Net"
 local ROUND_FOLDER = "Round"
-local REMOTES = { "FloorCleared", "Notice", "RoundResult", "HazardHit", "AbilityFx" }
+local REMOTES = {
+	"FloorCleared",
+	"Notice",
+	"RoundResult",
+	"HazardHit",
+	"AbilityFx",
+	-- M3 (CONTRACT section 12)
+	"ProfileSync",
+	"Shop",
+	"ShopResult",
+	"Attendance",
+	"AttendanceResult",
+	"Settings",
+}
 
 local isServer = RunService:IsServer()
 

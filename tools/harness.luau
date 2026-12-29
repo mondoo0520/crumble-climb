@@ -77,6 +77,16 @@ local function requireNode(target: any): any
 			type = type,
 			pairs = pairs,
 			ipairs = ipairs,
+			next = next,
+			select = select,
+			tonumber = tonumber,
+			typeof = typeof,
+			pcall = pcall,
+			print = print,
+			rawget = rawget,
+			rawset = rawset,
+			getmetatable = getmetatable,
+			os = { time = os.time, clock = os.clock },
 		}
 		local chunk = luau.load(assert(sources[path], "no source for " .. path), {
 			debugName = path,
