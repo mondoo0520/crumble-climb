@@ -596,7 +596,7 @@ Shop.debug.equip(player, id: string): (boolean, string)
 | `Templates.Tower` (Folder) | `Skin_Plank`, `Skin_Cookie`, `Skin_Cushion`, `Skin_Stone`, `Skin_Brick`, `Skin_Cake`, `Skin_Cloud`, `Skin_Drum` | 발판 껍데기. `MeshPart` 하나, `CollisionFidelity = Box`. 모양이 경계 상자 안에 다 들어 있고 윗면이 평평하다. 짓는 코드는 복제해서 `Size`를 요소 크기로 맞춘다. 그러면 충돌 상자가 지금의 `Part`와 같다. 색과 재질은 테마가 칠한다 |
 | 같은 곳 | `Hazard_Spikes` | 상자 위험물의 껍데기. 약속은 발판 껍데기와 같다 |
 | 같은 곳 | `Pad_Start`, `Pad_Goal`, `Pad_Step` | 시작 발판(10 × 0.4 × 10), 도착 발판(12 × 1 × 12), 오름 기둥(4 × 5 × 4)의 껍데기. 약속은 발판 껍데기와 같다 |
-| 같은 곳 | `Post` | 층 모서리 기둥 한 토막 (2.4 × 10 × 2.4). 세로로 이어 붙인다 |
+| 같은 곳 | `Post` | 층 모서리 기둥 한 토막 (2 × 10 × 2). 세로로 이어 붙인다 |
 | 같은 곳 | `Belfry`, `Bell`, `GoalFlag` | 정상의 종탑과 종, 골 깃발. 충돌 없음. 기준점은 바닥 가운데 |
 | 같은 곳 | `Prop_Spring`, `Prop_Bricks`, `Prop_Door`, `Prop_Emitter`, `Prop_Gear`, `Prop_Rocket`, `Prop_Blocks`, `Prop_Hourglass`, `Prop_Dice` | 구간 대표 소품. 충돌 없음, 닿기와 질의도 없음. 기준점은 바닥 가운데, 앞은 -Z. 만든 크기 그대로 쓴다 (높이 6~9) |
 | `Templates` | `Lamp`, `Tree`, `Tree2`, `Fence`, `Pedestal`, `Balloons` | 광장 소품. M4 템플릿과 같은 약속 (모델, 기준점은 바닥 가운데, 앞은 -Z). `Lamp`는 `Post`와 `Bulb`(네온, 조명이 붙는다), `Tree`·`Tree2`는 `Trunk`와 `Crown`, `Balloons`는 `Balloon1`~`3`과 `Strings`, `Fence`(8 스터드 한 칸)와 `Pedestal`(4.2 × 3 × 4.2, 높이는 순위에 맞춰 줄인다)은 메시 하나 |
@@ -605,6 +605,13 @@ Shop.debug.equip(player, id: string): (boolean, string)
 - 대표 소품은 길을 가리지 않는 자리(층 바깥 테두리 쪽)에 두고, 밖에서 봐도 그 층이 무슨 구간인지 윤곽으로 읽히게 한다.
 - 원기둥과 공 모양 요소, 벽, 튕김 발판은 지금의 파트를 그대로 쓴다.
 - 껍데기를 쓴 발판도 지금과 같은 이름, 태그, 속성을 갖는다. 무너짐 예고 색, 사라지는 발판, 움직이는 발판, 무너질 때 떨어지는 동작이 그대로 돌아야 한다.
+
+넣은 결과 (2026-12-30, 모델 에셋 89742196461893):
+
+- Blender 축 (x, y, z)가 Roblox 메시 축 (-x, z, y)로 들어온다. Blender에서 앞을 -Y로 만들면 Roblox에서 -Z가 앞이 된다. 그래서 탑 템플릿 25개는 전부 `MeshPart` 하나로 두었다 (모델로 감싸 방향을 고칠 필요가 없었다).
+- 광장 템플릿 6개는 모델이고 기준점이 바닥 가운데다. `Fence`와 `Pedestal`의 파트 이름은 `Mesh`다.
+- 37개 모두 `CollisionFidelity = Box`다. 가져온 `MeshPart`는 이 값을 써도 바뀌지 않으므로 `AssetService:CreateMeshPartAsync(Content.fromUri(MeshId), { CollisionFidelity = Box })`로 새로 만든다. 템플릿을 다시 넣을 때도 이렇게 한다.
+- `Config.Lobby.Templates`의 가로등, 나무, 울타리, 풍선 크기는 실제 메시 크기로 고쳤다.
 
 ## 9. 결정 기록
 

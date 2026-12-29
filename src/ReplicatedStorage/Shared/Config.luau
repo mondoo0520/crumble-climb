@@ -439,10 +439,10 @@ Config.Lobby = {
 		Stall = { Width = 7.8, Height = 13, Depth = 6.6 },
 		StampStand = { Width = 8, Height = 8, Depth = 8 },
 		BoardFrame = { Width = 16, Height = 17.2, Depth = 3.6 },
-		Lamp = { Width = 2.4, Height = 9.5, Depth = 2.4 },
-		Tree = { Width = 6, Height = 10, Depth = 6 },
-		Fence = { Width = 8, Height = 5, Depth = 1.4 }, -- one of 16, side by side along the back edge
-		Balloons = { Width = 5, Height = 9.5, Depth = 5 },
+		Lamp = { Width = 3.1, Height = 9.6, Depth = 3.5 },
+		Tree = { Width = 7.6, Height = 10.3, Depth = 7.2 }, -- covers Tree and Tree2
+		Fence = { Width = 8, Height = 4.5, Depth = 1.4 }, -- one of 16, side by side along the back edge
+		Balloons = { Width = 5.6, Height = 10.2, Depth = 3.2 },
 	},
 	-- x, z, yaw. Only built when there is a template; out of the views from the spawn to the stall, stamp stand, display and boards.
 	Balloons = { { -38, -31, 0 }, { 20, -32, 50 }, { 44.5, -36, 100 }, { 66, -57, 180 }, { 34, -68, 200 }, { -4, -68, 250 } },
