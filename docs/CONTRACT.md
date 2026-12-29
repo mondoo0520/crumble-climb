@@ -23,7 +23,7 @@
 | `StarterPlayer.StarterPlayerScripts.Client.Main` | 리드 | 컨트롤러 부팅 |
 | `...Client.Controllers.Movement` | A | 이동기 효과, 입력 버튼 |
 | `...Client.Controllers.Obstacles` | B | 움직이는 장애물 계산, 위험물 닿음 처리 |
-| `...Client.Controllers.TempHud` | C (리드가 맡김) | M1 임시 표시 (M3에서 D의 HUD로 바꾼다) |
+| `...Client.Controllers.HUD`와 그 아래 모듈, `...Client.Controllers.Profile` | I1, I2 (M3) | HUD와 창. M1의 임시 표시 `TempHud`는 M3에서 지웠다 |
 | `Workspace.Lobby` | 리드(M1 임시), E(M4) | 광장 |
 | `Workspace.Tower` | B가 실행 중에 만든다 | 탑 |
 
@@ -123,6 +123,7 @@ Config.AntiCheat = { MinFloorSeconds = 3 }
 |---|---|---|
 | `WT_Floor` | number | 이번 라운드에 통과한 층 수 (0~8) |
 | `WT_Current` | number | 지금 도전 중인 층 (1~9, 9는 정상만 남음) |
+| `WT_InTower` | boolean | 이번 판에 탑에 들어간 뒤 true. HUD가 메뉴와 창을 숨기는 기준 |
 | `WT_Ghost` | boolean | 유령 여부 |
 | `WT_Place` | number | 완등 순위 (0이면 미완등) |
 | `WT_RoundCoins` | number | 이번 라운드에 받은 코인 (합계) |
@@ -490,6 +491,12 @@ Shop.debug.equip(player, id: string): (boolean, string)
 - 저장소 이름: 실제 게임 `Profiles`, Studio에서 API 접근이 켜져 있을 때 `Profiles_Studio`. 불러오기에 실패하면 내보내지 않고 60초마다 다시 시도하며, 그동안 번 코인은 들고 있다가 넣는다.
 - `Settings` 리모트는 초당 8회(한꺼번에 16회)를 넘으면 버린다. UI는 슬라이더를 놓을 때 한 번 보낸다.
 - 테스트 훅 `WT_Debug`에 더한 op (인자는 `a, b, c`): `"profile", userId` / `"reload", userId`(저장하고 다시 불러오기) / `"grant", userId, n` / `"spend", userId, n` / `"day", n`(오늘을 n일 뒤로) / `"stamp", userId`(출석) / `"title", userId, id` / `"buy", userId, id` / `"equip", userId, id` / `"receipt", userId, 상품 키, 구매 id` / `"own", userId, 패스 키, boolean`. 날짜를 옮겼으면 끝나고 `"day", 0`으로 되돌린다.
+- UI (I1, 리드가 플레이로 확인): `Client.Controllers.HUD`의 `HUD.open(name, arg?): boolean`, `HUD.close()`, `HUD.isOpen()`. 탑에 있는 동안(`WT_InTower`)에는 창이 열리지 않고, 열려 있던 창은 닫힌다. 결과 창만 예외다.
+- 창 모듈: `HUD` 아래 ModuleScript가 `{ title, share, min, build(ctx), onOpen?(arg), onClose?() }`를 돌려주면 창으로 등록된다. `ctx`에는 `body, header, kit, icons, tokens, profile, setTitle, close, isOpen`이 있다. `Shop`과 `Attendance`는 메뉴 버튼이 저절로 생긴다. 부품 인자는 `docs/ui/uikit.md`.
+- `Client.Controllers.Profile` (클라이언트 상태는 여기서만 읽는다): `get()`, `isSynced()`, `coins()`, `level()`(레벨, 경험치, 다음까지), `owns(id)`, `hasTitle(id)`, `hasPass(key)`, `stampIn()`(다음 출석까지 초), `canClaim()`, `cosmetics()`, `product(key)`(id가 0이면 nil), `nextCosmetic()`, `set(key, value)`(설정을 바로 적용하고 조금 뒤 한 번 보낸다). `Profile.Changed`는 `"sync"`, `"coins"`, `"level"`, `"settings"` 중 하나를 준다.
+- UI 테스트 훅: `Players.LocalPlayer.WT_UiDebug:Invoke(op, value)`. op는 `"state"`, `"open"`, `"close"`, `"toast"`, `"result"`, `"cards"`, `"bounds"` (I2가 상점·출석용을 더한다).
+- 충전 표시 `HUD.Charge`는 키보드와 패드에서만 보인다. 터치에서는 `DashButton`이 그 일을 한다.
+- "마우스 감도"는 마우스에만 걸린다 (`MouseDeltaSensitivity`). 터치와 패드에서는 그 줄을 숨긴다.
 
 ## 9. 결정 기록
 

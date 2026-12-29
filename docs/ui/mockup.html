@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>와르르 타워 UI 목업 (M3)</title>
+<style>
+	:root {
+		--ink: #2b223a; --cream: #fff8ec; --card: #ffffff; --line: #eadfce; --text: #40304c; --soft: #7b6c85;
+		--accent: #f0782c; --mint: #2f9e78; --gold: #ffc846; --red: #e0504c; --sky: #5eaaf0;
+	}
+	* { box-sizing: border-box; margin: 0; }
+	body { background: #e9e6ee; color: #2b223a; font: 15px/1.5 "Malgun Gothic", sans-serif; padding: 20px; }
+	h1 { font-size: 22px; } h2 { font-size: 18px; margin: 26px 0 8px; }
+	.row { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
+	.cell p { font-size: 13px; margin-top: 4px; }
+	.clip { overflow: hidden; border-radius: 6px; position: relative; }
+	.screen { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: linear-gradient(#9fd0ee, #dcefe6 65%, #b9cfa6); }
+	.tower { position: absolute; left: 41%; width: 18%; top: 12%; bottom: 0; opacity: .5;
+		background: repeating-linear-gradient(#d8b38c 0 9%, #b98d6a 9% 10%); }
+	.zone { position: absolute; border: 2px dashed rgba(190, 30, 60, .75); background: rgba(190, 30, 60, .12);
+		color: #8e1030; font-size: 14px; display: flex; align-items: center; justify-content: center; text-align: center; }
+	.keep { position: absolute; left: 20%; top: 20%; width: 60%; height: 60%; border: 2px dotted rgba(43, 34, 58, .45); }
+	/* Everything under .ui is in design pixels; zoom is the global UIScale. */
+	.ui { position: absolute; transform-origin: 0 0; font-weight: 700; }
+	.strip { background: rgba(43, 34, 58, .84); color: #fff; border-radius: 16px; display: flex; align-items: center; height: 32px; width: 250px; }
+	.strip div { display: flex; align-items: center; justify-content: center; gap: 4px; }
+	.strip small { font-size: 13px; }
+	.coin { display: inline-block; border-radius: 50%; background: var(--gold); border: 2px solid #d98f1c; }
+	.mini { display: flex; flex-direction: column-reverse; gap: 1px; background: rgba(43, 34, 58, .6); border-radius: 6px; padding: 2px; }
+	.mini i { flex: 1; border-radius: 3px; }
+	.dash { position: absolute; border-radius: 50%; background: var(--accent); border: 4px solid #1c2030; color: #fff;
+		display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; }
+	.charge { display: flex; gap: 6px; }
+	.charge b { width: 44px; height: 44px; border-radius: 50%; background: var(--accent); border: 3px solid var(--ink); color: #fff;
+		font-size: 10px; display: flex; align-items: center; justify-content: center; }
+	.charge b + b { background: var(--sky); }
+	.tip { width: 160px; height: 36px; margin-bottom: 4px; border-radius: 12px; background: rgba(43, 34, 58, .84); color: #fff;
+		padding: 2px 6px 2px 36px; position: relative; font-size: 13px; line-height: 16px; }
+	.tip::before { content: ""; position: absolute; left: 7px; top: 7px; width: 22px; height: 22px; border-radius: 7px; background: var(--accent); }
+	.tip span { display: block; font-size: 12px; color: #ffe2a8; font-weight: 400; }
+	.toast { background: rgba(43, 34, 58, .88); color: #fff; border-radius: 13px; height: 26px; padding: 0 14px; font-size: 15px; line-height: 26px; white-space: nowrap; }
+	.menu { display: flex; gap: 6px; }
+	.menu div { width: 52px; height: 52px; border-radius: 14px; background: var(--cream); color: var(--text); font-size: 12px;
+		border: 2px solid var(--line); display: flex; flex-direction: column; align-items: center; justify-content: flex-end; position: relative; }
+	.menu div::before { content: ""; width: 24px; height: 24px; border-radius: 7px; background: var(--accent); margin-bottom: 1px; }
+	.menu .dot::after, .tabs .dot::after { content: "!"; position: absolute; right: -4px; top: -4px; width: 16px; height: 16px; border-radius: 50%;
+		background: var(--red); color: #fff; font-size: 11px; line-height: 16px; text-align: center; }
+	.win { background: var(--cream); color: var(--text); border-radius: 18px; border: 2px solid var(--line); box-shadow: 0 4px 0 rgba(43, 34, 58, .3); overflow: hidden; }
+	.head { height: 44px; padding: 0 48px 0 16px; display: flex; align-items: center; font-size: 20px; position: relative; }
+	.head u { position: absolute; right: 5px; top: 5px; width: 34px; height: 34px; border-radius: 50%; background: var(--red); color: #fff;
+		text-decoration: none; text-align: center; line-height: 34px; font-size: 17px; }
+	.head em { margin-left: auto; font-style: normal; font-size: 16px; display: flex; gap: 4px; align-items: center; }
+	.body { position: absolute; left: 14px; right: 14px; top: 44px; bottom: 10px; display: flex; flex-direction: column; gap: 6px; }
+	.hero { height: 40px; display: flex; align-items: center; gap: 8px; font-size: 30px; }
+	.pill { font-size: 13px; background: #dff3ea; color: #1f7658; border-radius: 10px; padding: 2px 8px; }
+	.list { flex: 1; background: var(--card); border-radius: 12px; padding: 3px 0; display: flex; flex-direction: column; }
+	.list div { flex: 1; display: flex; align-items: center; font-size: 13px; padding: 0 10px; }
+	.list div.me { background: #ffe9c9; } .list span { flex: 1; } .list span:nth-child(2) { flex: 3; }
+	.bar { height: 12px; border-radius: 6px; background: var(--line); overflow: hidden; } .bar i { display: block; height: 100%; background: var(--mint); }
+	.set { height: 44px; display: flex; align-items: center; gap: 10px; font-size: 14px; } .set b { width: 96px; }
+	.set .track { flex: 1; height: 8px; border-radius: 4px; background: var(--line); position: relative; }
+	.set .track i { position: absolute; top: -8px; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); }
+	.tabs { display: flex; gap: 6px; } .tabs div { height: 44px; flex: 1; border-radius: 12px; background: #f3e8d6; display: flex; align-items: center;
+		justify-content: center; font-size: 14px; } .tabs .on { background: var(--accent); color: #fff; text-decoration: underline; }
+	.grid { flex: 1; display: grid; gap: 8px; min-height: 0; overflow: hidden; }
+	.card { background: var(--card); border: 2px solid var(--line); border-radius: 12px; font-size: 13px; text-align: center; padding: 8px 4px; min-height: 88px; }
+	.card::before { content: ""; display: block; width: 34px; height: 34px; margin: 0 auto 2px; border-radius: 10px; background: #cfe3f7; }
+	.card.on { border-color: var(--mint); } .rough { color: var(--soft); font-size: 13px; font-weight: 400; }
+	table { border-collapse: collapse; font-size: 13px; } td, th { border: 1px solid #b9b0c4; padding: 3px 8px; }
+</style>
+</head>
+<body>
+<h1>와르르 타워 UI 목업 (M3)</h1>
+<p>빨간 점선은 Roblox가 쓰는 자리(비워 둔다), 점선 상자는 가운데 60%(오르는 동안 비워 둔다)다. 상점과 출석은 틀만 보여 준다.
+크기는 설계 픽셀에 전역 배율 S를 곱한 값이다. S = min(폭/844, max(1, 높이/568)), 0.92~4.</p>
+<main></main>
+<h2>크기 표</h2>
+<table id="sizes"></table>
+
+<script>
+// Layout numbers match Config.Ui and HUD.Tokens. Core-owned zones are typical positions, not measured ones.
+const SIZES = [
+	{ name: "폰 가로 844×390", w: 844, h: 390, touch: true, view: 0.62, jump: [749, 300, 70],
+		zones: [[8, 4, 130, 48, "버튼·채팅"], [0, 230, 180, 160, "이동 스틱"], [749, 300, 70, 70, "점프"], [700, 4, 140, 48, "플레이어 목록"]] },
+	{ name: "태블릿 1024×768", w: 1024, h: 768, touch: true, view: 0.5, jump: [854, 628, 120],
+		zones: [[8, 4, 130, 48, "버튼·채팅"], [0, 520, 260, 248, "이동 스틱"], [854, 628, 120, 120, "점프"], [780, 58, 240, 280, "플레이어 목록"]] },
+	{ name: "PC 1920×1080", w: 1920, h: 1080, touch: false, view: 0.33,
+		zones: [[8, 4, 130, 48, "버튼"], [8, 62, 472, 300, "채팅"], [1590, 58, 322, 440, "플레이어 목록"]] },
+];
+const TOPBAR = 58; // typical core top bar; the game reads it through ScreenInsets instead
+const STRIP = [250, 32], TOWER_W = 20, TOWER_H = 0.42, TIP = [160, 36], CHARGE = [94, 44], MENU = [168, 52];
+
+const scaleOf = (s) => Math.max(0.92, Math.min(4, s.w / 844, Math.max(1, s.h / 568)));
+// x, y in screen pixels; w, h and content in design pixels
+const ui = (S, x, y, html, w, h, cls = "") =>
+	`<div class="ui ${cls}" style="left:${x}px;top:${y}px;${w ? `width:${w}px;` : ""}${h ? `height:${h}px;` : ""}transform:scale(${S})">${html}</div>`;
+const coin = (n) => `<span class="coin" style="width:${n}px;height:${n}px"></span>`;
+
+function strip(s, S, climbing) {
+	const time = climbing
+		? `<span style="color:#ff8f86">!</span><small>붕괴</small><b style="font-size:24px;color:#ff8f86">0:08</b><small style="color:#8df0b4">x1.2</small>`
+		: `<small>시작</small><b style="font-size:24px">0:12</b>`;
+	return ui(S, (s.w - STRIP[0] * S) / 2, 4 * S,
+		`<div style="width:122px">${time}</div><div style="width:44px;font-size:18px">${climbing ? "3/8" : "-/8"}</div>
+		 <div style="width:84px;font-size:17px;color:#ffd977">${coin(14)}1,240</div>`, STRIP[0], STRIP[1], "strip");
+}
+function tower(s, S) {
+	const colors = ["#8d8798", "#e0504c", "#5fcba0", "#58bcd0", "#5e9ef0", "#8a86ee", "#b77be0", "#e47bb0"];
+	return ui(S, s.w - 2 * S - TOWER_W * S, s.h * 0.52, colors.map((c, i) =>
+		`<i style="background:${c};${i == 2 ? "outline:2px solid #fff" : ""}"></i>`).join(""), TOWER_W, s.h * TOWER_H / S, "mini");
+}
+function dash(s, S) {
+	if (!s.touch) return ui(S, s.w - (28 + CHARGE[0]) * S, s.h - (8 + CHARGE[1]) * S, "<b>Shift</b><b>Space</b>", CHARGE[0], CHARGE[1], "charge");
+	const [x, y, j] = s.jump, d = Math.max(44, Math.min(84, j * 0.85));
+	return `<div class="dash" style="left:${x + j / 2 - d / 2}px;top:${y - 12 - d}px;width:${d}px;height:${d}px">대시</div>`;
+}
+function tips(s, S) {
+	const text = s.touch ? ["공중에서 점프 버튼 또", "대시 버튼", "벽 옆에서 점프 버튼"] : ["공중에서 Space 또", "Shift", "벽 옆에서 Space"];
+	const h = 3 * TIP[1] + 2 * 4;
+	return ui(S, 8 * S, s.touch ? TOPBAR + 4 * S : s.h - (h + 8) * S,
+		["이단 점프", "대시", "벽 차기"].map((n, i) => `<div class="tip">${n}<span>${text[i]}</span></div>`).join(""), TIP[0], h);
+}
+const toast = (s, S, text) => `<div class="ui" style="left:0;top:${42 * S}px;width:${s.w / S}px;transform:scale(${S});display:flex;justify-content:center"><div class="toast">${text}</div></div>`;
+const menu = (s, S) => ui(S, (s.w - MENU[0] * S) / 2, s.h - (8 + MENU[1]) * S, `<div>상점</div><div class="dot">출석</div><div>설정</div>`, MENU[0], MENU[1], "menu");
+
+// Same rule as HUD.Windows: share of the screen, not under min, capped by the area under the top bar.
+function win(s, S, share, min, title, body, right = "") {
+	const W = s.w / S, H = (s.h - TOPBAR) / S;
+	const w = Math.min(W - 8, Math.max(min[0], share[0] * W)), h = Math.min(H - 8, Math.max(min[1], share[1] * s.h / S));
+	s.last = [w * S / s.w, h * S / s.h];
+	return ui(S, (s.w - w * S) / 2, TOPBAR + (s.h - TOPBAR - h * S) / 2,
+		`<div class="head">${title}${right ? `<em>${right}</em>` : ""}<u>✕</u></div><div class="body">${body}</div>`, w, h, "win");
+}
+const rows = [["1등", "하늘다람쥐", "정상", 242], ["2등", "벽차기왕", "정상", 222], ["-", "콩떡", "6층", 90], ["-", "느긋한곰", "5층", 70], ["-", "초코", "4층", 52], ["-", "나", "3층", 36]];
+const result = (s, S) => win(s, S, [0.4, 0.6], [404, 292], "3층까지 올랐어요",
+	`<div class="hero">${coin(26)}+72 <span class="pill">보너스 +36</span></div>
+	 <div class="list">${rows.map((r, i) => `<div class="${i == 5 ? "me" : ""}"><span>${r[0]}</span><span>${r[1]}</span><span>${r[2]}</span><span>${r[3]}</span></div>`).join("")}</div>
+	 <div style="font-size:13px;display:flex;justify-content:space-between"><span>다음 치장까지: 소다 거품</span><span>60코인 남음</span></div>
+	 <div class="bar"><i style="width:70%"></i></div>
+	 <div class="rough" style="text-align:center">(코인 2배였다면 +36: 상품이 켜졌을 때만. 지금은 줄째로 없다)</div>`);
+const settings = (s, S) => win(s, S, [0.33, 0.4], [340, 236], "설정",
+	[["마우스 감도", 40, "1.0"], ["효과음", 80, "80%"], ["음악", 50, "50%"]].map((r) =>
+		`<div class="set"><b>${r[0]}</b><div class="track"><i style="left:${r[1]}%"></i></div><span style="width:38px;text-align:right">${r[2]}</span></div>`).join("")
+	+ `<div class="set"><b style="flex:1">남의 효과 줄이기</b><span style="background:var(--mint);color:#fff;border-radius:16px;padding:5px 14px">켬</span></div>`);
+const shop = (s, S) => win(s, S, [0.6, 0.7], [700, 324], "상점",
+	`<div class="tabs"><div class="on">꼬리</div><div>대시</div><div>착지</div><div>종소리</div><div>칭호</div></div>
+	 <div style="flex:1;display:flex;gap:10px;min-height:0"><div class="grid" style="grid-template-columns:repeat(4,1fr)">
+	 ${["기본|보유", "소다 거품|착용 중 ✓", "금박|600", "민들레|320코인 모자람", "치장|400", "치장|800"].map((c, i) =>
+		`<div class="card ${i == 1 ? "on" : ""}">${c.split("|")[0]}<br><span class="rough">${c.split("|")[1]}</span></div>`).join("")}</div>
+	 <div style="width:30%;background:#dcebf7;border-radius:12px;display:flex;align-items:center;justify-content:center" class="rough">미리보기 (I2)</div></div>`, coin(16) + "1,240");
+const attend = (s, S) => win(s, S, [0.5, 0.55], [560, 270], "출석",
+	`<div class="grid" style="grid-template-columns:repeat(7,1fr)">${[60, 80, 100, 120, 140, 160, 240].map((c, i) =>
+		`<div class="card ${i == 2 ? "on" : ""}" style="${i > 2 ? "opacity:.6" : ""}">${i + 1}일<br><span class="rough">${i < 2 ? "✓ 받음" : c}</span></div>`).join("")}</div>
+	 <div style="align-self:center;background:var(--accent);color:#fff;border-radius:16px;padding:10px 44px;font-size:17px">받기</div>`);
+
+const SCREENS = [
+	["(a) 오르는 중", (s, S) => `<div class="keep"></div>` + strip(s, S, true) + tower(s, S) + dash(s, S) + tips(s, S) + toast(s, S, "2층이 곧 무너져요!"), true],
+	["(b) 광장", (s, S) => strip(s, S) + dash(s, S) + menu(s, S)],
+	["(c) 결과 창", (s, S) => strip(s, S) + result(s, S)],
+	["(d) 설정 창", (s, S) => strip(s, S) + settings(s, S)],
+	["(e-1) 상점 틀 (I2)", (s, S) => strip(s, S) + shop(s, S)],
+	["(e-2) 출석 틀 (I2)", (s, S) => strip(s, S) + attend(s, S)],
+];
+
+function share(s, S) {
+	const area = s.w * s.h, d = s.touch ? Math.max(44, Math.min(84, s.jump[2] * 0.85)) : 0;
+	const parts = {
+		strip: STRIP[0] * STRIP[1] * S * S / area,
+		tower: TOWER_W * S * s.h * TOWER_H / area,
+		dash: (s.touch ? d * d : CHARGE[0] * CHARGE[1] * S * S) / area,
+		cards: 3 * TIP[0] * TIP[1] * S * S / area,
+	};
+	parts.rest = parts.strip + parts.tower + parts.dash;
+	return parts;
+}
+const pct = (v) => (v * 100).toFixed(1) + "%";
+
+const main = document.querySelector("main");
+for (const [title, draw, climbing] of SCREENS) {
+	main.insertAdjacentHTML("beforeend", `<h2>${title}</h2><div class="row">` + SIZES.map((s) => {
+		const S = scaleOf(s), p = share(s, S);
+		s.last = null;
+		const inner = draw(s, S);
+		const zones = s.zones.map((z) => `<div class="zone" style="left:${z[0]}px;top:${z[1]}px;width:${z[2]}px;height:${z[3]}px">${z[4]}</div>`).join("");
+		const note = climbing ? `늘 떠 있는 HUD <b>${pct(p.rest)}</b> (띠 ${pct(p.strip)}, 미니 탑 ${pct(p.tower)}, 대시 ${pct(p.dash)}). 첫 판 조작 카드까지 ${pct(p.rest + p.cards)}`
+			: s.last ? `창 크기 ${pct(s.last[0])} × ${pct(s.last[1])}. 늘 떠 있는 HUD ${pct(p.strip)}`
+			: `늘 떠 있는 HUD ${pct(p.strip + p.dash)}, 메뉴 ${pct(MENU[0] * MENU[1] * S * S / (s.w * s.h))}`;
+		return `<div class="cell"><div class="clip" style="width:${s.w * s.view}px;height:${s.h * s.view}px">
+			<div class="screen" style="width:${s.w}px;height:${s.h}px;transform:scale(${s.view})"><div class="tower"></div>${zones}${inner}</div></div>
+			<p>${s.name}, S=${S.toFixed(2)}<br>${note}</p></div>`;
+	}).join("") + `</div>`);
+}
+document.querySelector("#sizes").innerHTML = "<tr><th>화면</th><th>S</th><th>띠 폭</th><th>시계 글자 높이</th><th>메뉴 버튼 (px)</th><th>닫기 버튼 (px)</th></tr>" + SIZES.map((s) => {
+	const S = scaleOf(s);
+	return `<tr><td>${s.name}</td><td>${S.toFixed(2)}</td><td>${pct(STRIP[0] * S / s.w)}</td><td>${pct(24 * S / s.h)}</td><td>${(52 * S).toFixed(0)}</td><td>${(48 * S).toFixed(0)}</td></tr>`;
+}).join("");
+</script>
+</body>
+</html>

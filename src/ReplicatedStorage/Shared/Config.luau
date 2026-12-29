@@ -346,6 +346,36 @@ Config.Progress = {
 	AttendanceInterval = 0.5, -- Attendance remote: seconds between calls
 }
 Config.Shop = {}
-Config.Ui = {}
+-- Sizes are design pixels; one scale turns them into screen pixels (docs/ui/uikit.md).
+Config.Ui = {
+	Scale = {
+		Reference = Vector2.new(844, 568), -- scale 1 on a landscape phone
+		Min = 0.92, -- keeps 48 px buttons at 44 px or more
+		Max = 4,
+	},
+	Update = 0.1, -- seconds between refreshes of clock and mini tower
+	Margin = 8,
+	Strip = { Size = Vector2.new(250, 32), Top = 4, TimeWidth = 122, FloorWidth = 44 },
+	Tower = {
+		Width = 20,
+		Top = 0.52, -- share of the screen height
+		Height = 0.42,
+		Margin = 2,
+		DotsPerFloor = 4,
+		DotInterval = 0.5, -- seconds between counts of the other players
+		BlinkRate = 3, -- per second, the warned floor
+	},
+	Charge = { Size = 44, Gap = 6, Right = 28 }, -- keyboard and gamepad; touch has the dash button
+	Toast = { Top = 42, Height = 26, Time = 2, Fast = 1.1, Queue = 3 }, -- Fast: when others wait
+	Cards = { Size = Vector2.new(160, 36), Gap = 4, ProfileWait = 4 },
+	Menu = { Size = 52, Gap = 6 },
+	Result = { Rows = 5 },
+	Settings = {
+		SendDelay = 0.3, -- after the last change
+		KeepLocal = 3, -- seconds in which an older server value does not undo a change made here
+		Sensitivity = { Min = 0.2, Max = 3, Step = 0.1 },
+		VolumeStep = 0.05,
+	},
+}
 
 return Config
