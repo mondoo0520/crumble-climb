@@ -1,5 +1,5 @@
 --!strict
--- Shop, attendance and settings buttons at the bottom center. Gone while climbing and while a window is open.
+-- Shop, attendance, profile and settings buttons at the bottom center. Gone while climbing and while a window is open.
 -- A button exists only when its window module exists.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,6 +14,7 @@ local LAYOUT = Config.Ui.Menu
 local ITEMS = {
 	{ window = "Shop", icon = "shop", text = "상점" },
 	{ window = "Attendance", icon = "calendar", text = "출석" },
+	{ window = "ProfileCard", icon = "person", text = "내 정보" },
 	{ window = "Settings", icon = "gear", text = "설정" },
 }
 

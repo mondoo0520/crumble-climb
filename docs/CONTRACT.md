@@ -497,6 +497,17 @@ Shop.debug.equip(player, id: string): (boolean, string)
 - UI 테스트 훅: `Players.LocalPlayer.WT_UiDebug:Invoke(op, value)`. op는 `"state"`, `"open"`, `"close"`, `"toast"`, `"result"`, `"cards"`, `"bounds"` (I2가 상점·출석용을 더한다).
 - 충전 표시 `HUD.Charge`는 키보드와 패드에서만 보인다. 터치에서는 `DashButton`이 그 일을 한다.
 - "마우스 감도"는 마우스에만 걸린다 (`MouseDeltaSensitivity`). 터치와 패드에서는 그 줄을 숨긴다.
+- 상점·상품 (H, 리드가 플레이로 확인): `Purchase.status(player, key): boolean?`는 아직 모르면 nil이다. `Purchase.Changed` 신호는 `(player, key, owned)`를 준다. 패스 확인이 안 끝났거나 실패한 동안에는 그 패스의 치장이 보이지 않을 뿐 착용 기록은 남고, "없음"이 확인됐을 때만 벗긴다.
+- 영수증: 구매 id와 코인을 한 번의 `Data.update`로 넣고, 저장(`Data.flush`)이 성공해야 `PurchaseGranted`를 준다. 이미 처리한 id도 저장이 성공해야 승인한다 (앞선 저장이 실패했을 수 있다). 진짜 영수증은 프로필을 최대 `Config.Shop.ReceiptWait`초 기다린다. 테스트 훅은 기다리지 않는다.
+- `Shop` 리모트는 초당 4회(한꺼번에 6회)까지다. 넘치면 `busy`를 한 번만 답하고, 형식이 틀린 요청에는 답하지 않는다. UI는 답이 안 올 때를 대비해 4초 뒤 버튼을 다시 켠다.
+- 패스 전용 치장을 패스 없이 사거나 착용하면 이유는 `locked`다. UI는 그 치장을 `owned`에 있거나 패스가 `passes`에 있으면 가진 것으로 본다.
+- 치장 id (가격은 `Shared.Defs.Cosmetics`): 꼬리 `soda_pop, pudding, clover, rain, grape, cotton, night, aurora`, 대시 `pencil, lemon, jellyfish, gold_leaf, peacock`, 착지 `chalk, leaves, puddle, star_candy`, 종 `spoon_bell, door_bell, goose_bell`. 패스 전용: `vip_ribbon`, `moon_*` 4종, `firefly_*` 4종. 상품 키: `DoubleCoins, Vip, BundleMoon, BundleFirefly, CoinsSmall, CoinsMedium, CoinsLarge` (id 전부 0).
+- 이름표 `WT_Nameplate`는 `HumanoidRootPart`에 붙고 본인에게는 숨긴다 (60스터드까지). 칭호가 없는 VIP에게는 "VIP"를 보여 준다.
+- `Config`에 `Color3`를 넣지 않는다 (Lune 테스트가 못 읽는다). `Vector2`와 `Vector3`는 하네스에 있다.
+- 창 (I2): 창 모듈은 `debug(op, value)`를 내줄 수 있고 `HUD.debug`가 op의 앞 글자(`shop`, `stamp`, `profile`)로 넘긴다. op: `shopTab, shopSelect, shopAction, shopTry, shopState, stamp, stampState, profileState`. `HUD.open("Shop", 탭 id)`로 탭을 골라 연다 (M4 가판대용). 내 정보 창은 메뉴의 네 번째 버튼으로 연다.
+- 로벅스 가격은 `GetProductInfoAsync` 값만 화면에 쓴다. `Defs.Products`의 `robux`는 계획 값이라 화면에 쓰지 않는다. 상품 id가 전부 0이면 "특별" 탭, 로벅스 카드, VIP 문구가 만들어지지 않는다.
+- 상단 띠는 화면 픽셀로 `Config.Ui.Strip.MaxHeight`(48)를 넘지 않는다. 큰 화면에서는 `Strip.fit(scale)`이 띠에만 줄이는 배율을 건다.
+- 화면 방향은 `StarterGui.ScreenOrientation = LandscapeSensor`다.
 
 ## 9. 결정 기록
 

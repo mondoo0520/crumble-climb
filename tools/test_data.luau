@@ -586,7 +586,7 @@ local function boot(shared: any): any
 						end,
 						clock = os.clock,
 					},
-					Vector3 = harness.Vector3, CFrame = harness.CFrame,
+					Vector3 = harness.Vector3, Vector2 = harness.Vector2, CFrame = harness.CFrame,
 					math = math, table = table, string = string, assert = assert, error = error,
 					setmetatable = setmetatable, tostring = tostring, tonumber = tonumber, type = type,
 					pairs = pairs, ipairs = ipairs, next = next, pcall = pcall, select = select,

@@ -19,6 +19,7 @@ local GAIN_TIME = 1.4
 local env: UiKit.Env
 local root: Frame
 local stroke: UIStroke
+local shrink: UIScale
 local mark: TextLabel
 local caption: TextLabel
 local clock: TextLabel
@@ -60,6 +61,7 @@ function Strip.create(newEnv: UiKit.Env): Frame
 	})
 	stroke = UiKit.outline(root, COLOR.RedLight)
 	stroke.Enabled = false
+	shrink = UiKit.make("UIScale", {}, root)
 
 	local time = cell(root, 4, LAYOUT.TimeWidth - 4)
 	mark = text(time, 1, 20, COLOR.RedLight)
@@ -82,6 +84,14 @@ function Strip.create(newEnv: UiKit.Env): Frame
 	})
 	gainLabel = UiKit.label(gain, "", 17, { TextColor3 = COLOR.Gold })
 	return root
+end
+
+-- Big screens: keeps the strip at most MaxHeight screen pixels high. Returns the factor.
+function Strip.fit(scale: number): number
+	local factor = math.min(1, LAYOUT.MaxHeight / (LAYOUT.Size.Y * scale))
+	shrink.Scale = factor
+	gain.Position = UDim2.new(0.5, LAYOUT.Size.X * factor / 2 + 6, 0, LAYOUT.Top + 4)
+	return factor
 end
 
 -- "+14" next to the coins for a moment.

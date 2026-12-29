@@ -31,6 +31,14 @@ export type Progress = { root: Frame, set: (ratio: number, instant: boolean?) ->
 export type Toggle = { root: TextButton, set: (boolean) -> () }
 export type Slider = { root: Frame, set: (number) -> () }
 export type Row = { root: Frame, right: Frame }
+export type Price = { root: Frame, set: (text: string, coin: boolean, color: Color3?) -> () }
+export type ItemCard = {
+	root: TextButton,
+	art: Frame,
+	setLine: (text: string, coin: boolean, color: Color3?) -> (),
+	setState: (selected: boolean, on: boolean) -> (),
+}
+export type SwatchLook = { color: ColorSequence, ringWidth: number }
 export type WindowFrame = {
 	root: Frame,
 	body: Frame, -- content goes here
@@ -428,6 +436,119 @@ function UiKit.card(parent: Instance, options: { name: string, line: string?, ic
 			name.TextColor3 = if state == "off" then COLOR.Soft else COLOR.Text
 		end,
 	}
+end
+
+-- Shop parts
+
+-- One line of text with an optional coin in front. As wide as its content.
+function UiKit.price(parent: Instance, size: number, props: Props?): Price
+	local root = UiKit.group(parent, { Name = "Price", Size = UDim2.fromOffset(0, size + 4), AutomaticSize = Enum.AutomaticSize.X })
+	for key, value in props or {} do
+		(root :: any)[key] = value
+	end
+	UiKit.stack(root, "row", 4, { VerticalAlignment = Enum.VerticalAlignment.Center })
+	local icon = Icons.draw("coin", root, size)
+	local label = UiKit.label(root, "", size, {
+		Size = UDim2.fromScale(0, 1),
+		AutomaticSize = Enum.AutomaticSize.X,
+		LayoutOrder = 1,
+	})
+	return {
+		root = root,
+		set = function(text, coin, color)
+			label.Text = text
+			label.TextColor3 = color or COLOR.Text
+			icon.Visible = coin
+		end,
+	}
+end
+
+-- Card of the shop grid: picture area, a name of up to two lines, price or state. The grid sets its size.
+function UiKit.itemCard(parent: Instance, options: { name: string, onClick: () -> (), props: Props? }): ItemCard
+	local root = rawButton(parent, RADIUS.Medium, COLOR.Card, options.props)
+	local stroke = UiKit.outline(root, COLOR.Line)
+	local art = UiKit.group(root, { Name = "Art", Size = UDim2.new(1, -12, 1, -58), Position = UDim2.fromOffset(6, 6) })
+	UiKit.label(root, options.name, 13, {
+		Name = "ItemName",
+		Size = UDim2.new(1, -8, 0, 31),
+		Position = UDim2.new(0, 4, 1, -51),
+		TextWrapped = true,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+	local line = UiKit.price(root, TEXT.Small, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -4) })
+	local badge = make("Frame", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -4, 0, 4),
+		Size = UDim2.fromOffset(20, 20),
+		BackgroundColor3 = COLOR.Mint,
+		Visible = false,
+		ZIndex = 2,
+	}, root)
+	UiKit.round(badge, 10)
+	local check = Icons.draw("check", badge, 12, COLOR.Light)
+	check.AnchorPoint = Vector2.new(0.5, 0.5)
+	check.Position = UDim2.fromScale(0.5, 0.5)
+	root.Activated:Connect(options.onClick)
+	return {
+		root = root,
+		art = art,
+		setLine = line.set,
+		-- selected: shown in the detail panel. on: worn, with a check mark.
+		setState = function(selected, on)
+			badge.Visible = on
+			stroke.Color = if selected then COLOR.Accent elseif on then COLOR.Mint else COLOR.Line
+			stroke.Thickness = if selected then 3 else Tokens.Stroke
+		end,
+	}
+end
+
+-- Picture of an effect look on a dark plate. slot: "trail" (ring with sparks), "dash" (streaks), "land" (flat wave with dust).
+function UiKit.swatch(parent: Instance, slot: string, look: SwatchLook, thickness: number): Frame
+	local plate = make("Frame", { Name = "Swatch", Size = UDim2.fromScale(1, 1), BackgroundColor3 = COLOR.Ink }, parent)
+	UiKit.round(plate, RADIUS.Small)
+	local area = UiKit.group(plate, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.94, 0.94) })
+	make("UIAspectRatioConstraint", { AspectRatio = 2 }, area)
+
+	local function blob(x: number, y: number, w: number, h: number): Frame
+		local frame = make("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(x, y),
+			Size = UDim2.fromScale(w, h),
+			BackgroundColor3 = COLOR.Light,
+		}, area)
+		make("UICorner", { CornerRadius = UDim.new(0.5, 0) }, frame)
+		return frame
+	end
+	local keys = look.color.Keypoints
+	local first, last = keys[1].Value, keys[#keys].Value
+
+	if slot == "dash" then
+		for i, row in { { 0.5, 0.28, 0.5 }, { 0.5, 0.5, 0.8 }, { 0.5, 0.72, 0.6 } } do
+			local streak = blob(row[1], row[2], row[3], if i == 2 then 0.16 else 0.09)
+			make("UIGradient", { Color = look.color, Transparency = NumberSequence.new(0.75, 0) }, streak)
+		end
+	elseif slot == "land" then
+		local fade = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.9),
+			NumberSequenceKeypoint.new(0.5, 0),
+			NumberSequenceKeypoint.new(1, 0.9),
+		})
+		for i, row in { { 0.78, 0.86, 0.1 }, { 0.62, 0.5, 0.08 } } do
+			local wave = blob(0.5, row[1], row[2], row[3] * (0.5 + look.ringWidth))
+			make("UIGradient", { Color = look.color, Transparency = fade }, wave)
+		end
+		for i, spot in { { 0.22, 0.5, 0.07 }, { 0.36, 0.28, 0.06 }, { 0.64, 0.24, 0.06 }, { 0.78, 0.46, 0.08 } } do
+			blob(spot[1], spot[2], spot[3], spot[3] * 2).BackgroundColor3 = first:Lerp(last, (i - 1) / 3)
+		end
+	else
+		local ring = blob(0.44, 0.56, 0.3, 0.6)
+		ring.BackgroundTransparency = 1
+		make("UIGradient", { Color = look.color }, UiKit.outline(ring, COLOR.Light, math.max(1.5, thickness * look.ringWidth)))
+		for i, spot in { { 0.24, 0.24, 0.05 }, { 0.66, 0.3, 0.07 }, { 0.76, 0.62, 0.09 } } do
+			blob(spot[1], spot[2], spot[3], spot[3] * 2).BackgroundColor3 = first:Lerp(last, (i - 1) / 2)
+		end
+	end
+	return plate
 end
 
 -- Values

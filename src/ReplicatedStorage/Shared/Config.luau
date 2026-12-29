@@ -345,7 +345,32 @@ Config.Progress = {
 	WinMinPlayers = 2, -- a first place counts as a win only when this many took part
 	AttendanceInterval = 0.5, -- Attendance remote: seconds between calls
 }
-Config.Shop = {}
+Config.Shop = {
+	Rate = 4, -- Shop remote: calls per second and player
+	Burst = 6,
+	MaxId = 40, -- longest id the remote accepts
+	CoinMultiplier = 2, -- DoubleCoins pass, play rewards only
+	VipStampBonus = 1.5, -- VIP pass, attendance only
+	PassAttempts = 4, -- tries to ask Roblox about a pass
+	PassRetryDelay = 2, -- seconds, times the number of the try
+	ReceiptWait = 240, -- how long a receipt waits for the profile; longer than a load behind a dead lock
+	ReceiptPoll = 0.5,
+	-- Sizes in studs. Colors are red, green, blue: plain numbers, because the Lune tests load this file.
+	-- They repeat Client.Controllers.HUD.Tokens, which the server cannot require.
+	Nameplate = {
+		Width = 5,
+		Height = 1.5,
+		Offset = 4, -- above the root center
+		MaxDistance = 60,
+		Fade = 0.3, -- transparency of the pill
+		Font = "rbxasset://fonts/families/BuilderSans.json",
+		Ink = { 43, 34, 58 },
+		Light = { 255, 255, 255 },
+		Mint = { 47, 158, 120 },
+		Title = { 255, 233, 201 },
+		Vip = { 255, 200, 70 },
+	},
+}
 -- Sizes are design pixels; one scale turns them into screen pixels (docs/ui/uikit.md).
 Config.Ui = {
 	Scale = {
@@ -355,7 +380,8 @@ Config.Ui = {
 	},
 	Update = 0.1, -- seconds between refreshes of clock and mini tower
 	Margin = 8,
-	Strip = { Size = Vector2.new(250, 32), Top = 4, TimeWidth = 122, FloorWidth = 44 },
+	-- MaxHeight is in screen pixels: the strip stays this thin on big screens.
+	Strip = { Size = Vector2.new(250, 32), Top = 4, TimeWidth = 122, FloorWidth = 44, MaxHeight = 48 },
 	Tower = {
 		Width = 20,
 		Top = 0.52, -- share of the screen height

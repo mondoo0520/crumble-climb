@@ -80,6 +80,34 @@ return Shop
 - 새 `UIScale`로 화면 크기를 맞추지 않는다. 배율은 하나다.
 - 오른쪽 위(플레이어 목록), 왼쪽 위(버튼·채팅), 터치 스틱과 점프 버튼 자리는 비운다.
 
+## 상점·출석·프로필 창
+
+| 창 | `share` | `min` | 여는 곳 |
+|---|---|---|---|
+| `Shop` | (0.6, 0.7) | (640, 324) | 메뉴 "상점". `HUD.open("Shop", 탭 id)`로 탭을 골라 열 수도 있다 |
+| `Attendance` | (0.5, 0.55) | (560, 270) | 메뉴 "출석" |
+| `ProfileCard` | (0.33, 0.4) | (340, 250) | 메뉴 "내 정보" |
+
+상점의 `min` 폭은 목업의 700 대신 640이다. PC에서 폭이 60%에 가까워진다.
+
+새 부품 (`ctx.kit`)과 아이콘:
+
+| 함수 | 인자 | 돌려주는 것 |
+|---|---|---|
+| `price(parent, size, props?)` | 글자 크기 | `root`, `set(text, coin, color?)`. `coin`이 true면 앞에 코인 아이콘 |
+| `itemCard(parent, o)` | `name`, `onClick`, `props?` | `root`, `art`, `setLine(text, coin, color?)`, `setState(selected, on)`. 이름은 두 줄까지 접힌다. 크기는 격자가 정한다 |
+| `swatch(parent, slot, look, thickness)` | `slot`은 `"trail"`, `"dash"`, `"land"`. `look`은 `Effects.Styles`의 한 줄 | 어두운 판 위의 효과 그림 |
+| 아이콘 `person` | | 프로필 버튼 |
+
+- 상점 격자는 PC와 태블릿 4열, 폰 가로 3열이다 (내용 자리의 가로세로 비가 2를 넘으면 3열). 카드는 탭을 처음 열 때 한 번 만들고 다시 쓴다.
+- "입어 보기"는 창이 캐릭터를 가리므로 창을 1.3초 숨기고 효과를 두 번 보여 준 뒤 되돌린다.
+- "특별" 탭과 패스 전용 치장은 `profile.product(key)`가 있을 때만 만든다. 로벅스 가격은 표의 예정가가 아니라 `GetProductInfoAsync`로 물은 값이고, 묻지 못하면 숫자 없이 "로벅스"만 적는다.
+- 연결과 1초 타이머는 `onOpen`에서 만들고 `onClose`에서 끊는다.
+- 창 모듈은 `debug(op, value)`를 내준다. `HUD.debug`가 op의 앞 글자(`shop`, `stamp`, `profile`)로 넘긴다.
+
 ## 확인용 훅 (Studio 전용)
+
+창 op (창이 열려 있을 때만 된다): `"shopTab", 탭 id`(`trail`, `dash`, `land`, `bell`, `title`, `special`) / `"shopSelect", id` / `"shopAction"` / `"shopTry"` / `"shopState"` / `"stamp"` / `"stampState"` / `"profileState"`. "특별" 탭에서 `"shopAction"`은 실제 구매 창을 띄운다.
+
 
 `Players.LocalPlayer.WT_UiDebug:Invoke(op, value)`: `"state"`, `"open"`(창 이름), `"close"`, `"toast"`(글), `"result"`, `"cards"`, `"bounds"`.

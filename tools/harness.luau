@@ -7,7 +7,7 @@ local luau = require("@lune/luau")
 local roblox = require("@lune/roblox")
 
 local ROOT = "src"
-local harness = { Vector3 = (roblox :: any).Vector3, CFrame = (roblox :: any).CFrame }
+local harness = { Vector3 = (roblox :: any).Vector3, Vector2 = (roblox :: any).Vector2, CFrame = (roblox :: any).CFrame }
 
 local paths: { [any]: string } = {}
 local nodes: { [string]: any } = {}
@@ -66,6 +66,7 @@ local function requireNode(target: any): any
 			game = game,
 			require = requireNode,
 			Vector3 = harness.Vector3,
+			Vector2 = harness.Vector2, -- Config.Ui uses it
 			CFrame = harness.CFrame, -- Shared.TowerGeometry needs it
 			math = math,
 			table = table,

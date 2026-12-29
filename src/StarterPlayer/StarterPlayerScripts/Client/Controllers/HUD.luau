@@ -113,7 +113,7 @@ function HUD.mount(parent: Instance, subject: Instance, round: Instance, movemen
 
 		-- The strip moves below the top bar only when the free part of the bar is too narrow for it.
 		local free = GuiService.TopbarInset
-		local half = Config.Ui.Strip.Size.X * scale / 2
+		local half = Config.Ui.Strip.Size.X * scale * Strip.fit(scale) / 2
 		local middle = hudGui.AbsolutePosition.X + size.X / 2
 		local blocked = free.Width > 0 and (middle - half < free.Min.X or middle + half > free.Max.X)
 		top.Position = UDim2.fromOffset(0, if blocked then (size.Y - area.Y) / scale else 0)
@@ -266,6 +266,13 @@ function HUD.debug(op: string, value: any): any
 			table.insert(list, rectOf("menu", menu))
 		end
 		return { ok = true, bounds = list }
+	end
+	-- Ops of single windows: shop..., stamp..., profileState
+	for prefix, name in { shop = "Shop", stamp = "Attendance", profile = "ProfileCard" } do
+		local module = script:FindFirstChild(name)
+		if module and string.sub(op, 1, #prefix) == prefix then
+			return (require :: any)(module).debug(op, value)
+		end
 	end
 	return { ok = false, error = "unknown op" }
 end

@@ -123,6 +123,10 @@ local DRAW: { [string]: Draw } = {
 		shape(holder, 0.5, 0.36, 0.68, 0.68, color, 0.5)
 		shape(holder, 0.5, 0.36, 0.36, 0.36, WHITE, 0.5)
 	end,
+	person = function(holder, _size, color)
+		shape(holder, 0.5, 0.26, 0.46, 0.46, color, 0.5)
+		shape(holder, 0.5, 0.78, 0.84, 0.42, color, 0.45)
+	end,
 	mouse = function(holder, _size, color)
 		shape(holder, 0.5, 0.5, 0.66, 1, color, 0.5)
 		shape(holder, 0.5, 0.3, 0.1, 0.24, WHITE, 0.5)
