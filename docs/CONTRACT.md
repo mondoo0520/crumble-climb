@@ -517,7 +517,7 @@ Shop.debug.equip(player, id: string): (boolean, string)
 |---|---|---|
 | J 광장 | `Server.Services.Lobby`, `Server.Lobby.*`, `Client.Controllers.Plaza`, `Config.Lobby`, `tools/test_lobby.luau` | 광장을 코드로 짓는다: 출발 자리, 탑 입구 길, 연습 코스, 상점 가판대, 입어 보기 자리(진열 마네킹), 도장대, 순위판 자리 2개, 시상대 3개 |
 | K 순위·초대 | `Server.Services.Leaderboard`, `Server.Data.BoardMath`, `Client.Controllers.Boards`, `HUD.Invite`(와 `HUD.Menu`, `HUD.Result`의 최소 수정), `Config.Boards`, `tools/test_boards.luau` | 순위 저장소 2개, `leaderstats`, 광장 순위판 그리기, 시상대, 친구 초대 버튼 |
-| L 소리 | `Client.Controllers.Sound`, `Shared.Defs.Sounds`, `Config.Sound`, `HUD.UiKit`의 누름 신호 한 줄 | Audio API로 이동기, 층 통과, 무너짐 경고, 완등 종, UI, 음악. 음량은 설정 값 |
+| L 소리 | `Client.Controllers.Sound`, `Config.Sound`, `HUD.UiKit`의 누름 신호 한 줄 | Audio API로 이동기, 층 통과, 무너짐 경고, 완등 종, UI, 음악. 음량은 설정 값 |
 | 리드 | `Net`, `Main` 둘, `Config`의 다른 표, `Services.Round`, `Services.Debug`, `Client.Controllers.Effects`, `ServerStorage.Templates`, 에셋 id 채우기 | 약속, 연결, 소품 생성, 소리 id, 플레이 테스트, 성능 수치, 코드 점검 처리 |
 
 ### 13.1 광장 (J)
@@ -541,7 +541,7 @@ Shop.debug.equip(player, id: string): (boolean, string)
 ### 13.3 소리 (L)
 
 - Audio API만 쓴다 (`AudioPlayer`, `Wire`, `AudioDeviceOutput`, `AudioEmitter`, `AudioListener`). `Sound` 인스턴스는 쓰지 않는다.
-- `Shared.Defs.Sounds`는 줄마다 `{ key, id, volume, kind = "sfx" | "music", loop? }`를 가진 배열이다. `id`가 0인 줄은 소리 없이 넘어간다. 에이전트는 0으로 두고 필요한 소리를 글로 적어 내며, 리드가 Creator Store에서 찾아 id를 채운다.
+- `Shared.Defs.Sounds`는 리드가 쓴다 (2026-12-30에 바꿨다). `Sounds.rows`의 줄마다 `{ key, id, volume, kind = "sfx" | "music", speed?, loop? }`이고 `Sounds.get(key)`, `Sounds.bellKey(bellId)`가 있다. `id`가 0인 줄은 소리 없이 넘어간다. 소리는 이름과 설명만 보고 골랐고 아무도 들어 보지 못했다. 키: `double_jump, dash, wall_kick, hit, round_start, tick, floor_clear, warn, speedup, collapse, level_up, bell, bell_<종 치장 id>, ui_click, ui_open, error, buy, stamp, music_lobby, music_round`.
 - 음량은 `Profile.get().settings.sound`와 `.music`에서 읽고 `Profile.Changed`의 `"settings"`, `"sync"`에 맞춘다.
 - 완등 종: 리드가 더하는 `Bell` 리모트 (서버 → 모두, `(userId, bellId)`)가 오면 그 종 치장의 소리를 낸다. `bellId`가 빈 글자면 기본 종이다.
 - 남의 이동기 소리는 `AbilityFx`가 올 때 그 자리에서 3D로 내고 동시에 8개를 넘기지 않는다. 자기 이동기 소리는 `Movement`의 신호를 듣는다.

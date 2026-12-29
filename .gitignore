@@ -8,6 +8,13 @@
 
 # Backups, caches, local tooling
 backup/
+
+# Blender work files and exports
+art/
+*.blend
+*.blend1
+*.glb
+*.fbx
 .claude/
 *.log
 Thumbs.db
