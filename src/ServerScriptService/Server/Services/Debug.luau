@@ -159,6 +159,11 @@ function ops.own(userId: any, passKey: any, owned: any)
 	return { ok = true, owned = owned == true }
 end
 
+-- what: "start", "skip", "new" (first visit) or "state"
+function ops.lesson(userId: any, what: any)
+	return need("Lesson").debug.run(playerOf(userId), tostring(what or "state"))
+end
+
 function Debug.init()
 	if not RunService:IsStudio() then
 		return

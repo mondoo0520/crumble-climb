@@ -178,6 +178,30 @@ end
 
 -- Commands -----------------------------------------------------------------
 
+-- Everybody who climbed goes back to the plaza. The travel screen gets a moment to close first.
+local function leaveTower()
+	local roundId = state.roundId
+	local climbers: { Player } = {}
+	for _, player in Players:GetPlayers() do
+		local record = state.records[player.UserId]
+		if record and record.entered then
+			table.insert(climbers, player)
+			Net.get("Notice"):FireClient(player, "Depart")
+		end
+	end
+	task.delay(Config.Round.Depart, function()
+		for _, player in climbers do
+			if player.Parent then
+				moveTo(player, plazaCFrame())
+				Net.get("Notice"):FireClient(player, "Arrive", 0)
+			end
+		end
+		if state.roundId == roundId then -- a forced phase may already be building the next tower
+			tower.clear()
+		end
+	end)
+end
+
 local function startPhase(phase: string)
 	if phase == "Intermission" then
 		for _, player in Players:GetPlayers() do
@@ -191,14 +215,7 @@ local function startPhase(phase: string)
 		local rows = State.rows(state)
 		Net.get("RoundResult"):FireAllClients(rows)
 		Round.Ended:Fire(rows, State.participants(state))
-		for _, player in Players:GetPlayers() do
-			local record = state.records[player.UserId]
-			if record and record.entered then
-				moveTo(player, plazaCFrame())
-				Net.get("Notice"):FireClient(player, "Arrive", 0)
-			end
-		end
-		tower.clear()
+		leaveTower()
 	end
 end
 
@@ -388,6 +405,12 @@ function Round.start()
 		end
 		task.wait(POLL_INTERVAL)
 	end
+end
+
+-- For Services.Lesson: moves somebody who is not climbing. Without a target to the spawn.
+function Round.sendTo(player: Player, target: CFrame?)
+	moveTo(player, target or plazaCFrame())
+	Net.get("Notice"):FireClient(player, "Arrive", if target then -1 else 0) -- -1: elsewhere in the plaza
 end
 
 function Round.snapshot(): any

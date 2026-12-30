@@ -16,6 +16,7 @@ local ORDER = {
 	"Nameplate",
 	"Leaderboard",
 	"Round",
+	"Lesson",
 	"Hazard",
 	"Effects",
 	"Debug",

@@ -3,7 +3,7 @@
 
 local Controllers = script.Parent:WaitForChild("Controllers")
 
-local ORDER = { "Profile", "Movement", "Obstacles", "Arrival", "GhostLook", "Quake", "Finale", "Guide", "SeeThrough", "Effects", "Sound", "HUD", "Plaza", "Boards" }
+local ORDER = { "Profile", "Movement", "Obstacles", "Arrival", "Travel", "Lesson", "GhostLook", "Quake", "Finale", "Guide", "SeeThrough", "Effects", "Sound", "HUD", "Plaza", "Boards" }
 
 type Controller = { init: (() -> ())?, start: (() -> ())? }
 
@@ -30,6 +30,9 @@ for _, name in ORDER do
 		end
 	end
 end
+
+-- The loading screen waits for this.
+game:GetService("Players").LocalPlayer:SetAttribute("WT_ClientReady", true)
 
 for _, name in ORDER do
 	local controller = loaded[name]

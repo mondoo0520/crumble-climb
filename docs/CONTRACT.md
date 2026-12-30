@@ -408,6 +408,7 @@ type Profile = {
 	stats: { rounds: number, floors: number, finishes: number, wins: number, cleanFinishes: number, hits: number },
 	weekly: { week: number, floors: number },
 	attendance: { day: number, lastDay: number },   -- day: stamps taken in this 7-day cycle; lastDay: UTC day number of the last stamp
+	taught: boolean,                                -- the lesson is over, done or skipped (15.5)
 	settings: { sensitivity: number, sound: number, music: number, reduceFx: boolean },
 	receipts: { string },            -- last purchase ids that were granted, newest last, capped
 }
@@ -621,6 +622,91 @@ Shop.debug.equip(player, id: string): (boolean, string)
 - 광장 템플릿 6개는 모델이고 기준점이 바닥 가운데다. `Fence`와 `Pedestal`의 파트 이름은 `Mesh`다.
 - 37개 모두 `CollisionFidelity = Box`다. 가져온 `MeshPart`는 이 값을 써도 바뀌지 않으므로 `AssetService:CreateMeshPartAsync(Content.fromUri(MeshId), { CollisionFidelity = Box })`로 새로 만든다. 템플릿을 다시 넣을 때도 이렇게 한다.
 - `Config.Lobby.Templates`의 가로등, 나무, 울타리, 풍선 크기는 실제 메시 크기로 고쳤다.
+
+## 15. 로딩 화면과 넓은 광장 (2026-12-30)
+
+2026-12-30에 만들다가 멈췄다. 15.2와 15.3은 게임에 들어 있다. 15.4는 계획이고 게임에는 없다 (만들던 코드는 `wip/plaza/`). 15.5는 코드가 들어 있고 꺼져 있다 (`Config.Lesson.Enabled`). 넓은 광장이 들어가기 전까지 광장의 자리와 크기는 13.1절이 맞다.
+
+근거는 `TinTumult/AGENTS.md` 11절(사용자 지정)이다. 넓은 광장이 들어가면 13.1절의 자리와 크기는 이 절이 대신한다. 태그, 프롬프트, 템플릿 규칙은 13절 그대로다.
+
+바꾸기 전에 잰 값 (걷는 속도 20): 스폰에서 탑 문 1.1초, 상점 1.0초, 진열 1.0초, 도장대 0.7초, 연습 코스 0.6초, 순위판 1.7초. 광장은 130 × 46스터드. 구역 표지는 없었다.
+
+### 15.1 분담
+
+| 파트 | 맡는 경로 | 하는 일 |
+|---|---|---|
+| M 로딩 화면 | `ReplicatedFirst.Loading`(폴더 전체), `Client.Controllers.Travel`, `tools/test_loading.luau` | 접속할 때의 화면, 팁, 광장과 탑을 오갈 때의 짧은 화면 |
+| N 광장 | `Server.Lobby.*`, `Server.Services.Lobby`, `Client.Controllers.Plaza`, `Config`의 `Config.Lobby` 표만, `tools/test_lobby.luau`, Edit의 `Workspace.Lobby` | 넓은 광장, 구역 여섯, 표지, 조경, 움직이는 것 |
+| 리드 | 나머지 전부. `Services.Round`, `Round.State`, `Services.Movement`, `Services.Tower`, `Controllers.Movement`, `Controllers.Arrival`, `Main` 둘, `Config`의 다른 표, 생성 도구로 만드는 메시, 문서, 플레이, 저장 | 속도, 입장과 퇴장 신호, 대표 구조물 |
+
+M과 N은 하위 에이전트가 맡는다. 같은 폴더와 같은 Studio를 쓴다.
+
+- 해도 되는 것: 맡은 경로의 스크립트와 파일 쓰기, Edit에서 `execute_luau`(문법 검사, 순수 모듈을 불러 숫자 검사). 스크립트는 Studio에 먼저 쓰고, `src/`로 받는 것은 리드가 한다. Lune 테스트 파일(`tools/`)만 로컬에 쓴다. 스크린샷은 N만 찍는다.
+- 하지 않는 것: 셸 명령(Lune, node, git), 플레이 시작과 정지, 플레이스 저장, 생성 도구와 에셋 검색, 기기 시뮬레이터, 권한과 보안 설정, Open Cloud, Blender. 리드가 한다.
+- `Config.luau`는 N이 `Config.Lobby` 표만, 리드가 나머지를 고친다. 통째로 덮어쓰지 말고 자기 줄만 바꾼다.
+
+### 15.2 이동 신호와 붙잡기 (리드가 만든다, M이 쓴다)
+
+- 입장: 판이 `Active`일 때 아직 안 들어간 플레이어가 1층 바닥판 가장자리에서 `Config.Tower.DoorMargin`(6스터드) 안에 오면 서버가 들어간 것으로 치고 그 사람 층의 출발 발판으로 옮긴다. 그 뒤 `Notice "Arrive", n`이 온다 (1층도 온다).
+- 퇴장: 판이 끝나면 들어갔던 사람에게 `Notice "Depart"`가 먼저 오고 `Config.Round.Depart`(0.3초) 뒤에 광장으로 옮긴 다음 `Notice "Arrive", 0`이 온다.
+- `Controllers.Movement.hold(on: boolean)`: 켜면 걷기 속도 0, 이동기 꺼짐. 끄면 서버가 정한 속도로 돌아간다. 부른 쪽이 반드시 끈다.
+- 속도는 서버가 정한다: 플레이어 속성 `WT_Speed`. 광장 `Config.Lobby.Speed`(32), 연습 구역 안과 탑 안 `Config.Move.Speed`(20). 연습 구역은 `Config.Lobby.Practice.Zone = { MinX, MaxX, MinZ, MaxZ }`이다 (N이 정한다). 연습 코스의 거리는 속도 20으로 계산한 것이라 구역 안에서는 빨라지면 안 된다.
+- `Net.round()`의 속성 `ThemeName`: 이번 탑의 테마 이름(한국어, 예: "장난감 상자"). 없을 수 있다.
+- 플레이어 속성 `WT_ClientReady`: 클라이언트의 `Main`이 `init`을 다 돌리면 참이 된다.
+- 플레이어 속성 `WT_Loaded`: 접속 화면이 걷히기 시작하면 M이 참으로 한다 (로컬).
+
+### 15.3 로딩 화면 (M)
+
+- `ReplicatedFirst.Loading`(Folder) 안에 LocalScript `Main`, ModuleScript `Cover`(화면), `Tips`(팁 표와 고르기, 순수 로직), `Look`(색, 글꼴, 시간. 순수 표). 이 폴더는 가장 먼저 오므로 `ReplicatedStorage`나 HUD의 모듈을 부르지 않는다. 색과 글꼴은 `HUD.Tokens`와 같은 값이어야 하고 테스트가 대조한다.
+- `Cover`: `show({ label, place, line, instant? })`, `change({ label?, place?, line? })`, `hide()`, `visible(): boolean`, `shownFor(): number`. 여러 번 불러도 한 장만 뜬다. `ScreenGui.DisplayOrder`는 다른 모든 화면 위, `ResetOnSpawn = false`.
+- 화면: 어두운 단색 바탕(`Ink`)에 느린 움직임 하나. 위쪽 가운데에 제목 "와르르 타워"(글자마다 층 색, 조금씩 비뚤게), 가운데 아래에 작은 글("이동 중"), 큰 장소 이름, 인사말 한 줄, 그 아래 "팁" 표지와 팁 한 줄, 오른쪽 아래 구석에 진행 표시(여덟 칸 작은 탑이 아래부터 차오르고 와르르 무너지기를 되풀이). 바탕은 화면 전체, 글은 `DeviceSafeInsets` 안. 다른 게임 화면의 문구와 모양을 옮기지 않는다.
+- 팁 16개쯤 (최소 12개). 한 줄 한글 30자 안팎, 749×388 화면에서 한 줄. 4.5초마다 부드럽게 바뀌고 바로 앞의 것을 다시 고르지 않는다. 조작 팁은 지금 쓰는 입력(키보드·터치·패드)에 맞는 것만 고른다. 코드와 `Config`로 확인한 사실만 쓰고, 숫자는 테스트가 `Config`와 대조한다. 상점 이야기는 다섯 개에 하나 이하, 혜택을 알려 주는 말로만 쓴다.
+- 접속: `RemoveDefaultLoadingScreen()` 뒤 화면을 띄우고, `game:IsLoaded()`, 내 캐릭터, `WT_ClientReady`, 광장(`Workspace.Lobby.Plaza`), 광장 모델의 속성 `Preload`(쉼표로 이은 자식 이름, N이 적는다)에 적힌 것의 `PreloadAsync`가 끝나면 닫는다. 최소 1.5초, 최대 10초. 걷는 시간 0.4초. 가짜로 기다리지 않는다. 떠 있는 동안 `Movement.hold`.
+- 오갈 때 (`Travel`): 들어갈 때는 서버 판정보다 조금 먼저(가장자리에서 11스터드) 클라이언트가 스스로 띄운다. "Arrive"가 오면 붙잡고, 그 층의 출발 발판이 보이고 0.7초 이상 떴으면 걷는다. 1.5초를 넘기지 않는다. "Arrive"가 1.2초 안에 안 오면 그냥 걷고, 그 자리에서 벗어났다 다시 올 때까지 다시 띄우지 않는다. 나올 때는 "Depart"에 띄우고 "Arrive" 0 뒤에 같은 방식으로 걷는다. 위험물에 맞거나 떨어져서 같은 층으로 옮겨지는 "Arrive"에는 띄우지 않는다.
+- 장소 이름과 인사말: 탑은 "탑 1층"과 "이번 탑: <테마 이름>", 유령은 "탑 n층"과 유령 안내, 광장은 "탑 앞 광장"과 짧은 말.
+- 디버그: `ReplicatedFirst.Loading`의 숫자 속성 `DebugHold`(기본 0, Studio에서만 듣는다)만큼 화면을 더 붙잡는다. Studio에서는 `LocalPlayer.WT_CoverDebug`(BindableFunction): `show, hide, state, tip(n), next`.
+
+### 15.4 광장 (N)
+
+좌표는 월드 x, z. 탑은 원점(48×48), 스폰에서 탑은 +Z 쪽이다. 탑을 보고 설 때 오른쪽이 -X다. `Yaw` 0은 앞이 -Z.
+
+| 구역 | 표지 (아이콘 이름) | 대표 구조물 템플릿 (가로×높이×깊이) | 자리와 방향 | 바닥 |
+|---|---|---|---|---|
+| 가운데 광장 | 없음 | `Fountain` 22×16×22, 가운데 (-18, -156) | 반지름 46 안팎, 스폰 (-18, -132)에서 탑을 본다 | 크림 |
+| 탑 입구 | 탑 (`bell`) | `Gate`(있음) | (-18, -30.8) | 넓은 길, 폭 24 |
+| 상점 | 상점 (`shop`) | `ShopHouse` 30×26×20 | (-66, -92), 스폰 쪽을 본다 | 민트 |
+| 꾸미기 | 꾸미기 (`sparkle`) | `StyleMirror` 24×26×8 | (30, -92), 스폰 쪽을 본다 | 보라 |
+| 순위 | 순위 (`title`) | `Trophy` 18×28×18 | (-150, -150), +X를 본다 | 금색 |
+| 출석 | 출석 (`calendar`) | `StampCalendar` 24×26×8 | (104, -150), -X를 본다 | 하늘색 |
+| 연습 | 연습 (`jump`) | `Sneaker` 26×20×12 | 뒤쪽 (-18, -225)부터, 코스는 z -262 안팎 | 연한 풀색 |
+
+- 자리는 20스터드 안에서 옮겨도 된다. 지켜야 하는 것: 스폰에서 탑 문까지 5초 안, 가장 먼 구역까지 15초 안 (속도 32), 길 폭 16 이상, 스폰에서 카메라를 한 바퀴 돌리면 모든 표지가 다른 것에 가리지 않고 보인다, 표지 글자 높이는 스폰까지 거리의 0.055배 이상 (폰에서 15픽셀쯤), 표지는 앞뒤 양면.
+- 리드가 생성 도구로 만든 메시를 `ServerStorage.Templates`에 표의 이름으로 넣는다. 기준점은 바닥 가운데, 앞은 -Z. 아직 없으면 지금처럼 파트로 대신 짓는다. 템플릿이 들어오면 Edit에서 다시 짓기만 하면 바뀌어야 한다.
+- 꾸미기 구역에는 진열대 셋(`WT_Display`, 속성 `Slot` = `"trail"`, `"dash"`, `"land"`)을 두고 자기 자리의 것만 돌려 보여 준다. 상점 구역에는 기존 `Stall`을 누르는 자리로 쓴다. 출석 구역에는 `StampStand`, 순위 구역에는 순위판 둘과 시상대 셋.
+- 빈 평지로 두지 않는다: 화단과 큰 나무, 가로등, 길가 소품, 낮은 언덕, 단 차이(경사 20도 이하, 폭 16 이상). `ServerStorage.Templates.Tower`의 소품(`Prop_Dice`, `Prop_Blocks`, `Prop_Rocket`, `Prop_Hourglass`, `Prop_Spring`, `Prop_Gear`, `Bell` 등)을 크게 키워 장난감 조형물로 다시 쓴다. 먼 배경(언덕, 큰 블록, 구름)을 둔다.
+- 꾸미는 소품은 충돌을 끄거나 상자·원기둥 하나로 둔다. 속도 32로 달려도 걸리는 문턱이 없어야 한다 (한 번에 0.6스터드 넘는 단은 경사로).
+- 움직이는 것은 클라이언트가 한다: 태그 `WT_Spin`(속성 `Speed` 도/초), `WT_Bob`(속성 `Height`, `Period`), 분수 물(ParticleEmitter), 깃발. 탑 안에 있을 때는 멈춘다. 매 프레임 테이블을 만들지 않는다.
+- 예산: 인스턴스 1,500개, 광원 40개. 순수 배치 검사(`Lobby.Rules`, `tools/test_lobby.luau`)를 새 배치에 맞춰 고친다: 구역까지의 시간, 표지가 보이는지(스폰 카메라 높이에서 직선 검사), 길 폭과 빈 길, 겹침, 예산, 연습 코스.
+- `Config.Lobby.Build`를 2로 올리고 Edit에서 `Workspace.Lobby.Plaza`를 다시 지어 놓는다. `SpawnLocation`도 새 자리로 옮긴다. `Baseplate`는 색만 바꾼다.
+
+### 15.5 튜토리얼 (리드)
+
+처음 온 사람만 접속하자마자 시작한다: 저장에 `taught`가 없고 `stats.rounds`가 0이고, `player.Presence`가 `Connected`이고, 아직 스폰에서 30스터드 안에 있을 때. 단계와 시간은 `Config.Lesson`, 판정은 서버가 한다.
+
+| `WT_Lesson` (플레이어 속성) | 하는 일 | 다음으로 넘어가는 때 |
+|---|---|---|
+| 0 | 없음 | |
+| 1 뛰어오르기, 2 이단 점프, 3 대시, 4 벽 차기 | `Config.Lobby.Practice.Start`에 세우고 화면 위에 누를 키와 한 줄. 다음 발판이 금빛으로 빛난다 (`Controllers.Guide`) | 코스의 발판 n+1에 선다 (두 번 잇달아 본다). 한 번에 더 가면 단계를 건너뛴다 |
+| 5 끝 | "성공!" 알림 | 1.5초 |
+| 6 문 | 이동 화면을 덮고 스폰으로 옮긴다. 화살표가 탑 문을 가리키고 광장 안내 한 줄이 다시 뜬다 | 탑에 들어가거나 40초 |
+
+- 건너뛰기: 단계 1~4 내내 구석의 버튼 (키보드·패드는 왼쪽 아래, 터치는 왼쪽 위). 리모트 `Lesson`, 인자 없음. 끝낸 사람도 건너뛴 사람도 `taught`가 참이 되고 바로 6으로 간다. 보상이 없으므로 손해도 없다.
+- 다시 보기: 연습 구역의 누름 자리 (태그 `WT_Lesson`).
+- 1~5 동안 조작 카드, 광장 안내 한 줄, 아래쪽 메뉴를 숨긴다. 구매 이야기는 없다.
+- 옮길 때 `Notice "Arrive", -1`(연습장) 또는 `0`(스폰)이 온다. 카메라는 `Controllers.Arrival`이 돌리고 화면은 `Controllers.Lesson`이 덮는다. 접속 화면이 아직 떠 있으면 글만 바꾼다.
+- 코스는 다른 사람과 같이 쓴다. 플레이어끼리 부딪치지 않고, 판의 인원으로 세지 않으므로 서로 막지 않는다. 단계 중에 스스로 탑에 들어가면 거기서 끝난 것으로 친다.
+- 기록: 온보딩 퍼널 1 `Player Joined`, 2 `Lesson Started`, 3 `Jumped Up`, 4 `Double Jumped`, 5 `Dashed`, 6 `Wall Kicked`, 7 `Entered Tower`. 건너뛰면 `LessonSkipped`(값은 단계 번호) 하나만 남기고 퍼널에는 더 적지 않는다. 퍼널은 뒤 단계를 적으면 앞 단계를 채워 버려서 건너뛴 사람이 해낸 사람으로 보이기 때문이다.
+- 디버그: `WT_Debug:Invoke("lesson", userId, "start" | "skip" | "new" | "state")`. `new`는 첫 방문처럼 다시 시작한다.
 
 ## 9. 결정 기록
 

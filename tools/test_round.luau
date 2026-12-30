@@ -12,7 +12,7 @@ local State = harness.load("ServerScriptService/Server/Round/State")
 
 -- Fixed numbers, so tuning Config does not break the tests.
 local config = {
-	Tower = { Origin = Vector3.new(0, 0.5, 0), Floors = 8, FloorHeight = 40, FloorSize = 48 },
+	Tower = { Origin = Vector3.new(0, 0.5, 0), Floors = 8, FloorHeight = 40, FloorSize = 48, DoorMargin = 6 },
 	Round = {
 		Intermission = 20, Ending = 6, MinPlayers = 1,
 		FirstCollapse = 70, CollapseInterval = 38, CollapseWarn = 10,
@@ -221,7 +221,16 @@ do
 	State.observe(s, 1, 21, PLAZA, false, false, false)
 	check(not r.entered, "the plaza is not the tower")
 	walkIn(s, 1, 22)
-	check(r.entered and #s.commands == 0, "walking in moves nobody")
+	equal(find(drain(s), "move", 1).floor, 1, "the door leads to the start pad")
+	check(r.entered, "and counts as inside")
+	local door = active({ 1, 2, 3 })
+	State.observe(door, 1, 21, Vector3.new(-18, 3.5, -30.6), false, false, false)
+	check(not door.records[1].entered and #door.commands == 0, "in front of the door is still outside")
+	State.observe(door, 1, 21.1, Vector3.new(-18, 3.5, -29.9), false, false, false)
+	equal(find(drain(door), "move", 1).floor, 1, "the margin in front of the plate is the door")
+	State.observe(door, 2, 21, Vector3.new(-18, 60, -29), false, false, false)
+	State.observe(door, 3, 21, Vector3.new(-18, -20, -29), false, false, false)
+	check(not door.records[2].entered and not door.records[3].entered, "far above or below the door is outside")
 	State.observe(s, 1, 24.9, on(1), true, true, false)
 	equal(r.current, 1, "too fast")
 	State.observe(s, 1, 25, on(1), true, true, false)
@@ -482,7 +491,7 @@ end
 do
 	local custom = table.clone(config)
 	custom.Tower = {
-		Origin = Vector3.new(0, 0.5, 0), Floors = 8, FloorHeight = 40, FloorSize = 48,
+		Origin = Vector3.new(0, 0.5, 0), Floors = 8, FloorHeight = 40, FloorSize = 48, DoorMargin = 6,
 		StartLocal = Vector3.new(-18, 0, -4), GoalLocal = Vector3.new(18, 30, 18),
 		TierByFloor = { 1, 1, 1, 2, 2, 2, 3, 3 },
 	}
@@ -496,7 +505,7 @@ do
 	end
 	local PAD = at(-18, 3, -4)
 	local GOAL = at(18, 33, 18)
-	-- A player who walked in at second 21 and stands on the start pad.
+	-- A player who came in at second 21 and stands on the start pad. Jump checks start a second after that move.
 	local function entered(): (any, any)
 		local s = active({ 1 }, custom)
 		State.observe(s, 1, 21, PAD, true, false, false)
@@ -535,12 +544,13 @@ do
 
 	do -- a teleport to the goal
 		local s, r = entered()
-		State.observe(s, 1, 21.5, GOAL, false, true, false)
+		State.observe(s, 1, 22.1, PAD, false, false, false)
+		State.observe(s, 1, 22.5, GOAL, false, true, false)
 		equal(r.strikes, 1, "start pad to goal in one sample is a jump")
 		equal(r.current, 1, "and clears nothing")
-		State.observe(s, 1, 26.4, GOAL, false, true, false)
+		State.observe(s, 1, 27.4, GOAL, false, true, false)
 		equal(r.current, 1, "the floor time started again at the jump")
-		State.observe(s, 1, 26.5, GOAL, false, true, false)
+		State.observe(s, 1, 27.5, GOAL, false, true, false)
 		equal(r.current, 2, "waiting the whole floor time there still counts")
 		equal(r.strikes, 1, "standing still adds no strike")
 	end

@@ -6,6 +6,7 @@ local ROOTS = {
 	{ "ReplicatedStorage", "Shared" },
 	{ "ServerScriptService", "Server" },
 	{ "StarterPlayer", "StarterPlayerScripts", "Client" },
+	{ "ReplicatedFirst", "Loading" },
 }
 local CHUNK = 800 -- the log cuts lines near 1000 characters
 

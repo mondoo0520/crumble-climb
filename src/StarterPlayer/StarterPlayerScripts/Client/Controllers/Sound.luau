@@ -160,6 +160,14 @@ function Sound.start()
 
 	Profile.Changed:Connect(onProfile)
 	player:GetAttributeChangedSignal("WT_InTower"):Connect(refreshMusic)
+	player:GetAttributeChangedSignal("WT_Lesson"):Connect(function()
+		local step = player:GetAttribute("WT_Lesson")
+		if step == Config.Lesson.Done then
+			Sound.play("floor_clear")
+		elseif type(step) == "number" and step > 1 and step < Config.Lesson.Done then
+			Sound.play("stamp")
+		end
+	end)
 	onLevel()
 	musicAllowed = Profile.isSynced()
 	refreshVolumes()

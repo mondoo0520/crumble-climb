@@ -25,6 +25,8 @@ local REMOTES = {
 	-- M4 (CONTRACT section 13)
 	"Boards",
 	"Bell",
+	-- M6 (CONTRACT 15.5): the player skips the lesson
+	"Lesson",
 }
 
 local isServer = RunService:IsServer()

@@ -45,7 +45,9 @@ local fired: Signal.Signal<FiredName, FiredInfo> = Signal.new()
 local Movement = { Fired = fired }
 
 local rig: Rig? = nil
-local enabled = true
+local enabled = true -- wanted and not held
+local wanted = true
+local held = false -- the travel screen is up: no walking either
 local measuring = false
 
 local wasAirborne = false
@@ -219,7 +221,7 @@ local function endDash(cancelled: boolean)
 	dashTo = r.root.Position
 	r.drive.Enabled = false
 	r.humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
-	r.root.AssemblyLinearVelocity = dashDirection * move.Speed
+	r.root.AssemblyLinearVelocity = dashDirection * math.max(move.Speed, r.humanoid.WalkSpeed)
 	fired:Fire("DashEnd", { position = dashTo, direction = dashDirection })
 	if queued and not cancelled then
 		pressJump()
@@ -328,6 +330,12 @@ local function cancelAll()
 	jumpWantedUntil = 0
 end
 
+local function holdStill(humanoid: Humanoid)
+	if humanoid.WalkSpeed ~= 0 then
+		humanoid.WalkSpeed = 0
+	end
+end
+
 local function dropRig()
 	local r = rig
 	if not r then
@@ -392,6 +400,14 @@ local function bindCharacter(character: Model)
 		onState(new, state)
 	end))
 	table.insert(new.connections, humanoid.Died:Connect(cancelAll))
+	table.insert(new.connections, humanoid:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+		if held then
+			holdStill(humanoid) -- the server just changed the speed
+		end
+	end))
+	if held then
+		holdStill(humanoid)
+	end
 	table.insert(new.connections, RunService.PreSimulation:Connect(function(dt)
 		step(new, dt)
 	end))
@@ -441,12 +457,36 @@ function Movement.canAirJump(): boolean
 	return r ~= nil and enabled and canAct(r) and isAirborne(r) and not airJumpUsed
 end
 
-function Movement.setEnabled(on: boolean)
-	enabled = on
-	if not on then
+local function refreshEnabled()
+	enabled = wanted and not held
+	if not enabled then
 		cancelAll()
 	end
 	refreshButton()
+end
+
+function Movement.setEnabled(on: boolean)
+	wanted = on
+	refreshEnabled()
+end
+
+-- Stops walking and moves while a screen covers the game. Whoever turns it on must turn it off.
+-- The character stands still on this client only; the speed of the server is in WT_Speed.
+function Movement.hold(on: boolean)
+	if held == on then
+		return
+	end
+	held = on
+	refreshEnabled()
+	if not rig then
+		return
+	end
+	if on then
+		holdStill(rig.humanoid)
+	else
+		local speed = player:GetAttribute("WT_Speed")
+		rig.humanoid.WalkSpeed = if type(speed) == "number" then speed else move.Speed
+	end
 end
 
 function Movement.init()

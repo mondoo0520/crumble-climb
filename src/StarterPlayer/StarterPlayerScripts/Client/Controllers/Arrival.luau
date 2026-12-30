@@ -37,8 +37,13 @@ local function look(way: Vector3)
 	end
 end
 
--- The spawn looks at the tower.
+-- The spawn looks at the tower, the start of the lesson along the course.
 local function facePlaza()
+	local lesson = player:GetAttribute("WT_Lesson")
+	if type(lesson) == "number" and lesson >= 1 and lesson <= Config.Lesson.Steps then
+		look(CFrame.Angles(0, math.rad(Config.Lobby.Practice.Start.Yaw), 0).LookVector)
+		return
+	end
 	local lobby = Workspace:FindFirstChild("Lobby")
 	local pad = lobby and lobby:FindFirstChild("SpawnLocation")
 	if pad and pad:IsA("BasePart") then
@@ -46,7 +51,7 @@ local function facePlaza()
 	end
 end
 
--- Floor 0 is the plaza.
+-- Floor 0 is the plaza, also for the lesson.
 function Arrival.face(floor: number)
 	if floor == 0 then
 		facePlaza()

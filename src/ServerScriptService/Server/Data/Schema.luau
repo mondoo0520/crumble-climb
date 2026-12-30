@@ -20,6 +20,7 @@ export type Profile = {
 	},
 	weekly: { week: number, floors: number },
 	attendance: { day: number, lastDay: number },
+	taught: boolean, -- the lesson is over, done or skipped
 	settings: Settings,
 	receipts: { string },
 }
@@ -55,6 +56,7 @@ function Schema.default(): Profile
 		stats = { rounds = 0, floors = 0, finishes = 0, wins = 0, cleanFinishes = 0, hits = 0 },
 		weekly = { week = 0, floors = 0 },
 		attendance = { day = 0, lastDay = 0 },
+		taught = false,
 		settings = { sensitivity = 1, sound = 0.8, music = 0.5, reduceFx = false },
 		receipts = {},
 	}
@@ -121,6 +123,7 @@ function Schema.sanitize(raw: any): Profile
 	profile.weekly = { week = count(weekly.week), floors = count(weekly.floors) }
 	local attendance = tableOf(source.attendance)
 	profile.attendance = { day = count(attendance.day, STAMPS), lastDay = count(attendance.lastDay) }
+	profile.taught = source.taught == true
 	local settings = tableOf(source.settings)
 	for key in profile.settings :: any do
 		local value = Schema.setting(key, settings[key])

@@ -14,6 +14,7 @@ local Net = require(ReplicatedStorage.Shared.Net)
 local Cards = require(script.Cards)
 local Charge = require(script.Charge)
 local Hint = require(script.Hint)
+local Lesson = require(script.Lesson)
 local Menu = require(script.Menu)
 local MiniTower = require(script.MiniTower)
 local Strip = require(script.Strip)
@@ -99,6 +100,10 @@ function HUD.mount(parent: Instance, subject: Instance, round: Instance, movemen
 	always.charge = Charge.create(env)
 	Toasts.create(env)
 	Hint.create(env)
+	Lesson.create(env)
+	for name, object in Lesson.objects() do
+		always[name] = object
+	end
 	cards = Cards.create(env)
 	menu = Menu.create(env)
 
@@ -133,8 +138,9 @@ function HUD.mount(parent: Instance, subject: Instance, round: Instance, movemen
 end
 
 -- On phones a window reaches over the control cards and the touch dash button: both wait until it closes.
+-- The cards wait for the end of the lesson too.
 local function clearSides(open: boolean)
-	Cards.cover(open)
+	Cards.cover(open or Lesson.active())
 	local parent = guis[1] and guis[1].Parent
 	local touch = parent and parent:FindFirstChild("DashTouch")
 	local dash = touch and touch:FindFirstChild("DashButton", true)
@@ -153,7 +159,9 @@ function HUD.update()
 	MiniTower.update()
 	Charge.update()
 	Menu.update()
-	Hint.update(Windows.current() == nil)
+	menu.Visible = menu.Visible and not Lesson.active()
+	Lesson.update(Windows.current() == nil)
+	Hint.update(Windows.current() == nil and not Lesson.active())
 	clearSides(Windows.current() ~= nil)
 end
 

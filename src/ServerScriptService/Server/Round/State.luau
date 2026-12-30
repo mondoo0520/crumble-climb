@@ -356,8 +356,8 @@ local function enter(s: State, r: Record, now: number)
 	if r.ghost and not r.bot then
 		push(s, { kind = "ghost", id = r.id })
 	end
-	-- Late entry, or somebody who came back: their floor is higher up.
-	if r.current > 1 and not r.bot then
+	-- From the door to the start pad of their floor. Late entry, or somebody who came back: that floor is higher up.
+	if not r.bot then
 		move(s, r, now, r.current)
 	end
 end
@@ -438,7 +438,9 @@ function State.observe(
 	end
 	local half = tower.FloorSize / 2
 	local fallMargin = s.config.Round.FallMargin
-	local overBase = math.abs(x) <= half and math.abs(z) <= half and y >= -fallMargin and y <= tower.FloorHeight
+	local side = math.max(math.abs(x), math.abs(z))
+	local low = y >= -fallMargin and y <= tower.FloorHeight
+	local overBase = low and side <= half
 
 	if s.phase ~= "Active" then
 		r.lastAt = 0
@@ -450,7 +452,7 @@ function State.observe(
 	end
 
 	if not r.entered then
-		if inTower or (overBase and collapsedFloors(s) >= 1) then
+		if inTower or (low and side <= half + tower.DoorMargin) then
 			enter(s, r, now)
 		end
 		return

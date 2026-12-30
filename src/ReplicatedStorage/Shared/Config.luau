@@ -46,6 +46,7 @@ Config.Tower = {
 	SummitPadSize = Vector3.new(12, 6, 12), -- stands on the summit plate, at its center
 	GateThickness = 1,
 	GateGap = 3, -- distance from the plate edge to the gate walls
+	DoorMargin = 6, -- during a round, coming this close to the floor 1 plate counts as going in
 	CollapseCleanup = 4, -- seconds until fallen parts are destroyed
 	CollapseSpread = 14, -- max sideways speed of a falling part
 }
@@ -81,6 +82,7 @@ Config.Round = {
 	CollapseWarn = 10,
 	FinishSpeedup = 0.9,
 	MinInterval = 22,
+	Depart = 0.3, -- seconds between the notice and the move back to the plaza: the travel screen closes first
 	GhostDrop = 0.6, -- seconds a player falls along with the floor before going on as a ghost
 	SummitStay = 7, -- seconds on the summit after the last climber got there, before the round ends
 	CollapseEnabled = true,
@@ -409,6 +411,7 @@ Config.Ui = {
 	Charge = { Size = 44, Gap = 6, Right = 28 }, -- keyboard and gamepad; touch has the dash button
 	Toast = { Top = 42, Height = 26, Time = 2, Fast = 1.1, Queue = 3 }, -- Fast: when others wait
 	Cards = { Size = Vector2.new(160, 36), Gap = 4, ProfileWait = 4 },
+	Lesson = { Height = 44, Gap = 6, Skip = 104 }, -- under the messages; Skip: width of the button
 	Menu = { Size = 52, Gap = 6 },
 	Result = { Rows = 5 },
 	Settings = {
@@ -423,6 +426,7 @@ Config.Ui = {
 Config.Lobby = {
 	-- x and z are world studs, y counts up from the deck. A yaw of 0 faces -Z (away from the tower).
 	Build = 1, -- number of the plaza saved in the place (Workspace.Lobby.Plaza): raise it and build the plaza again in Edit when its plan changes
+	Speed = 32, -- walking speed in the plaza; the tower and the practice zone use Config.Move.Speed
 	Deck = { MinX = -60, MaxX = 70, MinZ = -74, MaxZ = -28, Thick = 0.5 }, -- its top is level with the tower origin
 	TowerMargin = 4, -- free studs around the floor 1 plate, at any height
 	Spawn = { X = -18, Z = -52, Size = 12 }, -- where the place's SpawnLocation stands; checked, never moved
@@ -456,6 +460,8 @@ Config.Lobby = {
 	PedestalHeights = { 3, 2.2, 1.5 }, -- rank 1, 2, 3
 	-- Tops are heights over the deck. Everything past the double jump is out of a double jump's reach from the ground.
 	Practice = {
+		Zone = { MinX = -12, MaxX = 70, MinZ = -66, MaxZ = -40 }, -- everybody in here has the climbing speed
+		Start = { X = -11.5, Z = -54, Yaw = -90 }, -- where the lesson puts a player: looks along the course
 		Z = -54,
 		StartX = -7,
 		Step = { Length = 4, Top = 2.75 },
@@ -551,6 +557,20 @@ Config.Sound = {
 		bell_door_bell = 0.26,
 		buy = 0.12,
 	} :: { [string]: number },
+}
+
+-- M6: the lesson for the first visit (CONTRACT 15.5). Player attribute WT_Lesson: 0 none, 1 to Steps, Done, Door.
+Config.Lesson = {
+	Enabled = false, -- not played yet: the plaza in the place has no attribute Step and no prompt for it (PROJECT.md, open work)
+	Steps = 4, -- jump, double jump, dash, wall kick
+	Done = 5, -- the course is behind them, a moment to be glad
+	Door = 6, -- back in front of the tower, a pointer shows the door
+	Cheer = 1.5, -- seconds of Done
+	DoorTime = 40, -- seconds the pointer stays when nobody goes in
+	Near = 30, -- studs from the spawn: who has walked further is left alone
+	Settle = 0.3, -- seconds a new body gets before it is moved
+	Poll = 0.1,
+	Cover = 0.7, -- seconds the travel screen stays at least
 }
 
 -- M5: looks only (CONTRACT section 14). Nothing here changes what players stand on or bump into.

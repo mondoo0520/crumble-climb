@@ -49,6 +49,7 @@ type ThemeModule = {
 	pick: (seed: number) -> number,
 	get: (index: number, floor: number) -> Builder.Theme,
 	lighting: (index: number) -> { [string]: any },
+	name: (index: number) -> string,
 }
 
 local themes: ThemeModule? = nil
@@ -90,6 +91,7 @@ local function chooseTheme(seed: number)
 	end
 	Net.round():SetAttribute("Theme", themeIndex)
 	if themes and themeIndex > 0 then
+		Net.round():SetAttribute("ThemeName", themes.name(themeIndex)) -- the travel screen shows it
 		local ok, look = pcall(themes.lighting, themeIndex)
 		if not ok or type(look) ~= "table" then
 			warn(`[Tower] no lighting for theme {themeIndex}: {look}`)
