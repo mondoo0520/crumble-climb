@@ -195,6 +195,7 @@ local function startPhase(phase: string)
 			local record = state.records[player.UserId]
 			if record and record.entered then
 				moveTo(player, plazaCFrame())
+				Net.get("Notice"):FireClient(player, "Arrive", 0)
 			end
 		end
 		tower.clear()
@@ -254,9 +255,7 @@ local function run(command: State.Command)
 		State.credit(state, id, coins, bonus)
 	elseif player and kind == "move" then
 		moveTo(player, if floor == 0 then plazaCFrame() else tower.startCFrame(floor))
-		if floor > 0 then
-			Net.get("Notice"):FireClient(player, "Arrive", floor) -- the client turns the camera
-		end
+		Net.get("Notice"):FireClient(player, "Arrive", floor) -- the client turns the camera, 0 is the plaza
 	end
 end
 

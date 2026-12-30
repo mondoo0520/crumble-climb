@@ -78,6 +78,9 @@ end
 
 -- Notice remote, codes in CONTRACT section 4.
 function Toasts.notice(code: string, a: any, b: any)
+	if (code == "Warn" or code == "Collapse" or code == "Speedup") and env.subject:GetAttribute("WT_InTower") ~= true then
+		return -- nothing falls in the plaza
+	end
 	if code == "RoundStart" then
 		Toasts.push("탑이 열렸어요!")
 	elseif code == "Warn" then

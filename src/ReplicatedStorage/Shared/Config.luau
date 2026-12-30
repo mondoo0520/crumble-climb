@@ -321,9 +321,10 @@ Config.Effects = {
 	WallOffset = 1.4, -- root center to the kicked wall
 	LandMinSpeed = 60, -- falling speed for a landing puff (a plain jump lands at about 53)
 	Ring = { Time = 0.25, From = 0.8, To = 2.4, Width = 0.3 },
+	LandRing = { Time = 0.3, From = 1, To = 3.2, Width = 0.3 }, -- wider than a body, or nobody sees it
 	Denied = { Time = 0.15, From = 0.4, To = 0.9, Width = 0.12 },
 	Band = { Time = 0.28, Width = 0.9, Gap = 0.8 }, -- a body is 2 wide; Gap keeps the band off the back
-	Dust = { Time = 0.35, Speed = 6, WallCount = 6, LandCount = 8 },
+	Dust = { Time = 0.35, Speed = 6, WallCount = 6, LandCount = 14, LandSpeed = 16, LandLift = 0.5 }, -- a landing puff has to come out from under the body
 	Relay = {
 		Rate = 6, -- events per second and player
 		Burst = 8,
@@ -395,7 +396,7 @@ Config.Ui = {
 	Update = 0.1, -- seconds between refreshes of clock and mini tower
 	Margin = 8,
 	-- MaxHeight is in screen pixels: the strip stays this thin on big screens.
-	Strip = { Size = Vector2.new(250, 32), Top = 4, TimeWidth = 122, FloorWidth = 44, MaxHeight = 48 },
+	Strip = { Size = Vector2.new(264, 32), Top = 4, TimeWidth = 122, FloorWidth = 58, MaxHeight = 48 },
 	Tower = {
 		Width = 20,
 		Top = 0.52, -- share of the screen height

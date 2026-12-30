@@ -1,16 +1,20 @@
 --!strict
--- Big decoration between the camera and the player turns see-through. It has no collision, so the camera
--- scripts do not move away from it by themselves.
+-- Things between the camera and the player turn see-through: big decoration (it has no collision, so the camera
+-- scripts do not move away from it) and platforms (the scripts only keep the head in view, not the body).
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
+
+local TowerGeometry = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("TowerGeometry"))
 
 local PLAZA = { "StampStand", "Stall" }
 local CLEAR = 0.8 -- transparency of a thing in the way
 local SPEED = 8 -- per second
 local MARGIN = 0.75 -- studs around the thing, so the camera never cuts into it
 local HEAD = Vector3.new(0, 1.5, 0)
+local BODY = Vector3.new(0, -0.5, 0) -- higher than MARGIN over the ground, or the platform underfoot would fade
 
 -- boxes: what must not lie on the line of sight; shown: what fades then
 type Thing = { boxes: { BasePart }, shown: { BasePart }, faded: number }
@@ -19,6 +23,8 @@ local player = Players.LocalPlayer
 local plaza: { Thing } = {}
 local summit: Instance? = nil
 local belfry: Thing? = nil
+local floor: Instance? = nil
+local platforms: { Thing } = {} -- of that floor
 
 local SeeThrough = {}
 
@@ -99,6 +105,27 @@ local function readSummit()
 	end
 end
 
+-- The numbered platforms of the floor the body is on.
+local function readFloor(y: number)
+	local tower = Workspace:FindFirstChild("Tower")
+	local model = tower and tower:FindFirstChild(`Floor{TowerGeometry.floorIndex(y)}`)
+	if model == floor and (#platforms > 0 or not model) then
+		return
+	end
+	for _, thing in platforms do
+		for _, part in thing.shown do
+			part.LocalTransparencyModifier = 0
+		end
+	end
+	floor = model
+	table.clear(platforms)
+	for _, part in if model then model:GetChildren() else {} do
+		if part:IsA("BasePart") and part:GetAttribute("Step") ~= nil then
+			table.insert(platforms, { boxes = { part }, shown = { part }, faded = 0 })
+		end
+	end
+end
+
 local function step(thing: Thing, eye: Vector3, head: Vector3?, dt: number)
 	local goal = 0
 	if head then
@@ -122,7 +149,7 @@ end
 function SeeThrough.init() end
 
 function SeeThrough.start()
-	local nextRead = 0
+	local nextRead, nextFloor = 0, 0
 	RunService.PreRender:Connect(function(dt)
 		local camera = Workspace.CurrentCamera
 		local character = player.Character
@@ -138,6 +165,10 @@ function SeeThrough.start()
 			end
 			readSummit()
 		end
+		if root and root:IsA("BasePart") and now >= nextFloor then
+			nextFloor = now + 0.2
+			readFloor(root.Position.Y)
+		end
 		local eye = camera.CFrame.Position
 		local head = if root and root:IsA("BasePart") then root.Position + HEAD else nil
 		for _, thing in plaza do
@@ -145,6 +176,10 @@ function SeeThrough.start()
 		end
 		if belfry then
 			step(belfry, eye, head, dt)
+		end
+		local body = if root and root:IsA("BasePart") then root.Position + BODY else nil
+		for _, thing in platforms do
+			step(thing, eye, body, dt)
 		end
 	end)
 end

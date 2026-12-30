@@ -86,6 +86,10 @@ local DRAW: { [string]: Draw } = {
 		shape(holder, 0.5, 0.68, 0.76, 0.56, color, 0.2)
 		shape(holder, 0.5, 0.68, 0.13, 0.26, WHITE, 0.5)
 	end,
+	pointer = function(holder, _size, color) -- up; the caller turns it
+		shape(holder, 0.5, 0.58, 0.22, 0.8, color, 0.5)
+		chevron(holder, 0.5, 0.36, 0.9, color, 0)
+	end,
 	jump = function(holder, _size, color)
 		chevron(holder, 0.5, 0.34, 0.72, color, 0)
 		chevron(holder, 0.5, 0.7, 0.72, color, 0)

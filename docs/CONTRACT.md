@@ -25,7 +25,7 @@
 | `...Client.Controllers.Obstacles` | B | 움직이는 장애물 계산, 위험물 닿음 처리 |
 | `...Client.Controllers.HUD`와 그 아래 모듈, `...Client.Controllers.Profile` | I1, I2 (M3) | HUD와 창. M1의 임시 표시 `TempHud`는 M3에서 지웠다 |
 | `...Client.Controllers.Arrival`, `GhostLook`, `Quake`, `Finale` | 리드 | 옮겨진 층의 첫 발판으로 카메라 돌리기, 유령의 푸른빛, 무너지기 3초 전 흔들림, 정상 종의 흔들림과 반짝이. 보이는 것만 바꾸고 판정은 없다 |
-| `...Client.Controllers.Guide`, `SeeThrough` | 리드 | 다음에 밟을 발판 하나를 금색으로 빛내기(`Step` 순서, 몸이 있는 층 기준, 끝나면 도착판과 나가는 디딤돌), 카메라와 몸 사이에 온 도장대·가판대·종 기둥을 흐리게 하기. 보이는 것만 바꾼다 |
+| `...Client.Controllers.Guide`, `SeeThrough` | 리드 | 다음에 밟을 발판 하나를 금색으로 빛내기(`Step` 순서, 몸이 있는 층 기준, 끝나면 도착판과 나가는 디딤돌), 그 발판 위에 뜨는 화살표(화면 밖이면 몸 둘레를 돌며 방향을 가리킨다, `PlayerGui.WT_Guide.Pointer`), 카메라와 몸 사이에 온 도장대·가판대·종 기둥·발판을 흐리게 하기. 보이는 것만 바꾼다 |
 | `...Server.Tower.Steps` | 리드 | `Steps.order(layout)`: 발판을 오르는 순서대로 1, 2, 3...으로 센다. 순수 계산 |
 | `Workspace.Lobby` | 리드(M1 임시), E(M4) | 광장 |
 | `Workspace.Tower` | B가 실행 중에 만든다 | 탑 |
@@ -147,7 +147,7 @@ Config.AntiCheat = { MinFloorSeconds = 3 }
 | 이름 | 방향 | 인자 | 뜻 |
 |---|---|---|---|
 | `FloorCleared` | 서버→클라 | `floor: number, coins: number` | 층 통과 연출용 |
-| `Notice` | 서버→클라 | `code: string, a: any?, b: any?` | `"RoundStart"`, `"Warn"`(a=층), `"Collapse"`(a=층), `"Ghost"`, `"Finish"`(a=순위, 유령은 0), `"Speedup"`(a=새 간격 초, b=처음 간격 대비 배율), `"Arrive"`(a=층. 서버가 그 층 시작 발판으로 옮긴 직후) |
+| `Notice` | 서버→클라 | `code: string, a: any?, b: any?` | `"RoundStart"`, `"Warn"`(a=층), `"Collapse"`(a=층), `"Ghost"`, `"Finish"`(a=순위, 유령은 0), `"Speedup"`(a=새 간격 초, b=처음 간격 대비 배율), `"Arrive"`(a=층, 0은 광장. 서버가 그 층 시작 발판이나 광장으로 옮긴 직후). `"Warn"`, `"Collapse"`, `"Speedup"`은 탑 안에 있는 사람에게만 보여 준다 |
 | `RoundResult` | 서버→클라 | `rows: {{userId, name, floor, place, coins, bonus, ghost, summit}}` | 결과 표. `floor`는 통과한 층의 개수(층 번호가 아니다. 유령은 무너진 층을 건너뛴다), `summit`은 정상에 닿았는지(유령 포함), `coins`는 합계, `bonus`는 배수로 더 받은 몫. 자기 줄이 없으면(탑에 안 들어간 사람) 클라이언트는 결과 창을 열지 않는다 |
 | `HazardHit` | 클라→서버 | 없음 | 위험물에 닿아 클라이언트가 자기 캐릭터를 층 시작 발판으로 이미 옮겼다는 알림 (통계용). 0.5초에 1회 제한. M2부터 쓴다 |
 

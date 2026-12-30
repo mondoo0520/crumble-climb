@@ -17,7 +17,7 @@ local LAYOUT = Config.Ui.Cards
 
 type Info = { move: string, icon: string, name: string, keyboard: string, gamepad: string, touch: string }
 local CARDS: { Info } = {
-	{ move = "DoubleJump", icon = "jump", name = "이단 점프", keyboard = "공중에서 Space 또", gamepad = "공중에서 A 또", touch = "공중에서 점프 버튼 또" },
+	{ move = "DoubleJump", icon = "jump", name = "이단 점프", keyboard = "공중에서 Space 한 번 더", gamepad = "공중에서 A 한 번 더", touch = "공중에서 한 번 더 점프" },
 	{ move = "Dash", icon = "dash", name = "대시", keyboard = "Shift", gamepad = "X", touch = "대시 버튼" },
 	{ move = "WallKick", icon = "wall", name = "벽 차기", keyboard = "벽 옆에서 Space", gamepad = "벽 옆에서 A", touch = "벽 옆에서 점프 버튼" },
 }

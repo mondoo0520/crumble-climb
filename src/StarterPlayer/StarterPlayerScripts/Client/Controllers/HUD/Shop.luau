@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HUD = script.Parent
 local Config = require(ReplicatedStorage.Shared.Config)
 local Net = require(ReplicatedStorage.Shared.Net)
+local Icons = require(HUD.Icons)
 local Profile = require(HUD.Parent.Profile)
 local Toasts = require(HUD.Toasts)
 local UiKit = require(HUD.UiKit)
@@ -314,6 +315,38 @@ function Shop.build(ctx: Windows.Context)
 	local left = kit.group(ctx.body, { Size = UDim2.new(1, -DETAIL_WIDTH - GAP, 1, -below), Position = UDim2.fromOffset(0, below) })
 	local empty = kit.label(left, "아직 진열된 것이 없어요", tokens.Text.Body, { TextColor3 = color.Soft, Visible = false })
 
+	-- On a phone the rows end exactly at the edge, so nothing would tell that the list goes on.
+	local more = kit.make("TextButton", {
+		Name = "More",
+		Text = "",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(2 / 3, 0, 1, -2), -- over the gap between two columns, not over a price
+		Size = UDim2.fromOffset(40, 40),
+		BackgroundColor3 = color.Ink,
+		BackgroundTransparency = 0.1,
+		Selectable = false,
+		Visible = false,
+		ZIndex = 5,
+	}, left)
+	kit.round(more, 20)
+	local down = Icons.draw("pointer", more, 20, color.Gold)
+	down.AnchorPoint = Vector2.new(0.5, 0.5)
+	down.Position = UDim2.fromScale(0.5, 0.5)
+	down.Rotation = 180
+	local function rest(root: ScrollingFrame): number -- pixels still below the edge
+		return root.AbsoluteCanvasSize.Y - root.AbsoluteWindowSize.Y - root.CanvasPosition.Y
+	end
+	local function refreshMore()
+		more.Visible = page ~= nil and rest(page.root) > 12
+	end
+	more.Activated:Connect(function()
+		if page then
+			local root = page.root
+			local step = math.min(rest(root), root.AbsoluteWindowSize.Y)
+			kit.tween(root, tokens.Motion.Fast, { CanvasPosition = root.CanvasPosition + Vector2.new(0, step) })
+		end
+	end)
+
 	local detail = kit.panel(ctx.body, {
 		Name = "Detail",
 		AnchorPoint = Vector2.new(1, 0),
@@ -508,6 +541,9 @@ function Shop.build(ctx: Windows.Context)
 			PaddingRight = UDim.new(0, 9),
 		}, root)
 		local grid = kit.make("UIGridLayout", { CellPadding = UDim2.fromOffset(GAP, GAP), SortOrder = Enum.SortOrder.LayoutOrder }, root)
+		for _, name in { "CanvasPosition", "AbsoluteCanvasSize", "AbsoluteWindowSize" } do
+			root:GetPropertyChangedSignal(name):Connect(refreshMore)
+		end
 		local new: Page = { root = root, grid = grid, items = items[id], cards = {} }
 		for i, item in new.items do
 			local card = kit.itemCard(root, {
@@ -544,6 +580,7 @@ function Shop.build(ctx: Windows.Context)
 			now.root.Visible = true
 			empty.Visible = #now.items == 0
 			fitGrid()
+			refreshMore()
 			local first: Item? = now.items[1]
 			for _, item in now.items do
 				if lookOf(item).on then

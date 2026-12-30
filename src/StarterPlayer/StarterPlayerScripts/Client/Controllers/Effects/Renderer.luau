@@ -63,7 +63,7 @@ for i = 0, FADE_STEPS do
 	ringFade[i] = NumberSequence.new(i / FADE_STEPS)
 	bandFade[i] = NumberSequence.new(1, i / FADE_STEPS) -- the tail end is always clear
 end
-local DUST_FADE = NumberSequence.new(0.45, 1)
+local DUST_FADE = NumberSequence.new(0.15, 1)
 local WALL_SPREAD = Vector2.new(50, 50)
 local FLOOR_SPREAD = Vector2.new(85, 85)
 
@@ -121,7 +121,6 @@ function Renderer.new(parent: Instance): Renderer
 		emitter.Rate = 0
 		emitter.EmissionDirection = Enum.NormalId.Top
 		emitter.Lifetime = NumberRange.new(fx.Dust.Time * 0.6, fx.Dust.Time)
-		emitter.Speed = NumberRange.new(fx.Dust.Speed * 0.5, fx.Dust.Speed)
 		emitter.Rotation = NumberRange.new(0, 360)
 		emitter.Drag = 4
 		emitter.Transparency = DUST_FADE
@@ -214,7 +213,15 @@ function Renderer.new(parent: Instance): Renderer
 		band.beam.Enabled = true
 	end
 
-	local function takeDust(e: Live, style: Styles.Style, position: Vector3, up: Vector3, spread: Vector2, count: number)
+	local function takeDust(
+		e: Live,
+		style: Styles.Style,
+		position: Vector3,
+		up: Vector3,
+		spread: Vector2,
+		count: number,
+		speed: number?
+	)
 		if #dusts == 0 then
 			makeRoom("dust")
 		end
@@ -229,6 +236,8 @@ function Renderer.new(parent: Instance): Renderer
 		emitter.LightEmission = style.glow
 		emitter.Acceleration = style.dustDrag
 		emitter.SpreadAngle = spread
+		local fastest = speed or fx.Dust.Speed
+		emitter.Speed = NumberRange.new(fastest * 0.5, fastest)
 		emitter.TimeScale = 1 / e.slow
 		emitter:Emit(count)
 	end
@@ -313,7 +322,10 @@ function Renderer.new(parent: Instance): Renderer
 			takeDust(e, style, position - normal * fx.WallOffset, normal, WALL_SPREAD, fx.Dust.WallCount)
 		elseif name == "Land" then
 			e.life = fx.Dust.Time
-			takeDust(e, style, feet, Vector3.yAxis, FLOOR_SPREAD, fx.Dust.LandCount)
+			local from = feet + Vector3.yAxis * fx.Dust.LandLift
+			e.origin = from -- on the ground, half of the ring would be under it
+			takeRing(e, style, fx.LandRing)
+			takeDust(e, style, from, Vector3.yAxis, FLOOR_SPREAD, fx.Dust.LandCount, fx.Dust.LandSpeed)
 		elseif name == "Denied" then
 			e.life = fx.Denied.Time
 			takeRing(e, style, fx.Denied)

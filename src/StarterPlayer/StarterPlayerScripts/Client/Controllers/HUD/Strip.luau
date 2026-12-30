@@ -24,6 +24,7 @@ local mark: TextLabel
 local caption: TextLabel
 local clock: TextLabel
 local speed: TextLabel
+local ghost: TextLabel
 local floor: TextLabel
 local coins: TextLabel
 local gain: Frame
@@ -70,7 +71,10 @@ function Strip.create(newEnv: UiKit.Env): Frame
 	clock = text(time, 3, Tokens.Text.Clock)
 	speed = text(time, 4, 13, COLOR.MintLight)
 
-	floor = text(cell(root, LAYOUT.TimeWidth, LAYOUT.FloorWidth), 1, 18)
+	local level = cell(root, LAYOUT.TimeWidth, LAYOUT.FloorWidth)
+	ghost = text(level, 1, 13, COLOR.SkyLight)
+	ghost.Text = "유령"
+	floor = text(level, 2, 18)
 
 	local wallet = cell(root, LAYOUT.TimeWidth + LAYOUT.FloorWidth, size.X - LAYOUT.TimeWidth - LAYOUT.FloorWidth - 6)
 	Icons.draw("coin", wallet, 15).LayoutOrder = 1
@@ -127,7 +131,8 @@ function Strip.update()
 	local active = phase == "Active"
 	local nextAt = numberOf(env.round, "NextCollapseAt")
 	local falling = active and nextAt > 0
-	local warned = active and numberOf(env.round, "WarnFloor") ~= 0
+	local inTower = env.subject:GetAttribute("WT_InTower") == true
+	local warned = active and inTower and numberOf(env.round, "WarnFloor") ~= 0
 	local faster = if falling then collapseSpeed() else 1
 
 	local left = math.max(0, math.ceil((if falling then nextAt else numberOf(env.round, "PhaseEndsAt")) - Workspace:GetServerTimeNow()))
@@ -150,9 +155,9 @@ function Strip.update()
 	end
 
 	local current = math.max(1, numberOf(env.subject, "WT_Current"))
-	local inTower = env.subject:GetAttribute("WT_InTower") == true
 	floor.Text = if not active or not inTower then `{FLOORS}층` elseif current > FLOORS then "정상" else `{current}/{FLOORS}`
-	floor.TextColor3 = if inTower and env.subject:GetAttribute("WT_Ghost") == true then COLOR.SkyLight else COLOR.Light
+	ghost.Visible = active and inTower and env.subject:GetAttribute("WT_Ghost") == true
+	floor.TextColor3 = if ghost.Visible then COLOR.SkyLight else COLOR.Light
 	coins.Text = UiKit.shortNumber(Profile.coins())
 end
 

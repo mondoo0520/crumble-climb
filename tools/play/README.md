@@ -128,3 +128,22 @@ return hook:Invoke("tp", id, k + 1)
 | `time` | 층 시간 제한을 넘김 |
 
 실패했다고 바로 게임 문제는 아니다. 같은 hop에서 되풀이되는지, `miss`가 늘 같은 쪽인지 보고, 사람이 그 자리를 한 번 해 본 뒤에 정한다.
+
+# 두 명 테스트
+
+클라이언트 둘을 진짜로 띄워 서로 보이는지, 한 명이 유령일 때 다른 한 명이 완등하는지, 결과 표, 나가기와 늦게 들어오기를 본다. 사람 손은 필요 없다. 약 2분 걸린다. 창이 셋 더 뜨고 메모리를 5GB쯤 쓴다.
+
+- `two_server.luau`: 순서대로 진행하고 결과를 JSON으로 돌려준다. 테스트 인자가 `"wt-two"`일 때만 돈다.
+- `two_client.luau`: 그 클라이언트의 화면에 보이는 것을 서버에 답한다.
+
+순서:
+
+1. 플레이스를 저장한다. 창이 여럿 뜨는 동안 Studio가 죽은 적이 있다.
+2. `RobloxGames/MULTICLIENT-IN-USE.txt`가 없는지 보고, 게임 이름과 시각을 적어 만든다. 있으면 다른 게임이 하는 중이니 기다린다.
+3. Edit에서 `two_server.luau`를 ServerScriptService의 Script로, `two_client.luau`를 StarterPlayerScripts의 LocalScript로 잠깐 넣는다.
+4. Edit의 `execute_luau`에서 `game:GetService("StudioTestService"):ExecuteMultiplayerTestAsync(2, "wt-two")`를 부른다. 끝날 때까지 기다렸다가 결과를 돌려주니 `timeout`을 400쯤으로 준다.
+5. 넣은 스크립트 둘을 지우고 `MULTICLIENT-IN-USE.txt`를 지운다.
+
+새로 뜬 창이 "The version of Roblox Studio is out of date"에서 멈추면 Studio가 도는 동안 새 버전이 깔린 것이다. 테스트가 띄운 그 창만 끄고, 저장한 뒤 플레이스를 닫고, `Roblox/Versions`의 새 버전 폴더에 있는 `RobloxStudioBeta.exe`로 다시 연다.
+
+클라이언트는 한 번에 둘을 넘기지 않는다. 늦게 들어오는 사람은 한 명이 나간 뒤에 부른다.
