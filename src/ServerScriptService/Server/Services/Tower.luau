@@ -15,6 +15,7 @@ local Builder = require(Modules.Builder)
 local Looks = require(Modules.Looks)
 local Planner = require(Modules.Planner)
 local SectionList = require(Modules.SectionList)
+local Steps = require(Modules.Steps)
 local Validator = require(Modules.Validator)
 
 local FLOORS = Config.Tower.Floors
@@ -201,7 +202,7 @@ function Tower.build(seed: number)
 		floor.Name = `Floor{n}`
 		Builder.fixed(floor, origins[n], theme, n > 1)
 		if layout then
-			Builder.build(layout, floor, origins[n], theme, look)
+			Builder.build(layout, floor, origins[n], theme, look, Steps.order(layout))
 			Builder.props(layout, floor, origins[n], theme, look, n == 1)
 			local first = firstStep(layout)
 			floor:SetAttribute("First", if first then origins[n] * first else nil)

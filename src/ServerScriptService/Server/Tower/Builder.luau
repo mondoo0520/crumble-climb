@@ -281,7 +281,15 @@ local function bouncerCap(parent: Instance, frame: CFrame, size: Vector3, look: 
 	cap.CastShadow = false
 end
 
-function Builder.build(layout: Validator.Layout, floorModel: Model, floorCFrame: CFrame, theme: Theme, wear: Looks.Look)
+-- `steps` numbers the platforms in climbing order (Tower.Steps).
+function Builder.build(
+	layout: Validator.Layout,
+	floorModel: Model,
+	floorCFrame: CFrame,
+	theme: Theme,
+	wear: Looks.Look,
+	steps: { [Validator.Element]: number }?
+)
 	local looks: { [string]: Surface } = {
 		platform = theme.platform,
 		wall = theme.wall,
@@ -307,6 +315,7 @@ function Builder.build(layout: Validator.Layout, floorModel: Model, floorCFrame:
 		end
 		local part = spawnPart(floorModel, names[e.kind], frame, e.size, e.shape, look, shell)
 
+		part:SetAttribute("Step", if steps then steps[e] else nil)
 		if e.kind == "wall" then
 			part:SetAttribute("WallId", e.wallId)
 		elseif e.kind == "hazard" then

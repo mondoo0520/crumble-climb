@@ -25,8 +25,14 @@ local CARDS: { Info } = {
 local root: Frame
 local cards: { [string]: { root: Frame, how: TextLabel, info: Info } } = {}
 local finished = false -- no more cards in this session
+local wanted, covered = false, false -- covered: a window is open
 
 local Cards = {}
+
+local function show(on: boolean)
+	wanted = on
+	root.Visible = wanted and not covered
+end
 
 local function refresh()
 	local input = UserInputService.PreferredInput
@@ -91,7 +97,15 @@ function Cards.show()
 	for _, card in cards do
 		card.root.Visible = true
 	end
-	root.Visible = true
+	show(true)
+end
+
+-- Hides the cards while a window is open.
+function Cards.cover(on: boolean)
+	if covered ~= on then
+		covered = on
+		show(wanted)
+	end
 end
 
 function Cards.count(): number
@@ -106,7 +120,7 @@ end
 
 function Cards.finish()
 	finished = true
-	root.Visible = false
+	show(false)
 end
 
 -- Waits a moment for the saved state, so returning players do not see the cards flash.
@@ -118,7 +132,7 @@ function Cards.start()
 	if finished or (Profile.get().stats.rounds or 0) > 0 then
 		return
 	end
-	root.Visible = true
+	show(true)
 	-- A slow profile may still say that this is not the first session.
 	if not Profile.isSynced() then
 		local connection

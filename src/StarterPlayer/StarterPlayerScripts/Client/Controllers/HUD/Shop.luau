@@ -22,12 +22,12 @@ local CARD_HEIGHT = 100
 local COLUMNS, COLUMNS_FLAT = 4, 3
 local FLAT_ASPECT = 2 -- a body wider than this times its height is a phone
 local ANSWER_TIME = 4 -- seconds to wait for ShopResult
-local TRY_TIME, TRY_AGAIN = 2, 1 -- the window steps aside this long; second showing of the effect
+local TRY_TIME, TRY_EVERY = 2.7, 0.9 -- the window steps aside this long; the effect repeats meanwhile
 
 local SPECIAL = "special"
 local TABS = {
 	-- about: when the thing shows up
-	{ id = "trail", text = "점프", icon = "trail", about = "이단 점프·벽 차기" },
+	{ id = "trail", text = "점프", icon = "trail", about = "이단 점프, 벽 차기할 때" },
 	{ id = "dash", text = "대시", icon = "dash", about = "대시할 때" },
 	{ id = "land", text = "착지", icon = "land", about = "착지할 때" },
 	{ id = "bell", text = "종", icon = "bell", about = "정상 도착 종소리" },
@@ -356,7 +356,7 @@ function Shop.build(ctx: Windows.Context)
 		end
 		for _, tab in TABS do
 			if tab.id == item.slot then
-				Toasts.push(`미리 보기: {tab.about}`, nil, true)
+				Toasts.push(`{tab.about} 이렇게 보여요`, nil, true)
 			end
 		end
 		counter += 1
@@ -364,8 +364,12 @@ function Shop.build(ctx: Windows.Context)
 		trying = token
 		local focus = GuiService.SelectedObject
 		window.Visible = false
-		task.delay(TRY_AGAIN, function()
-			if trying == token then
+		task.spawn(function()
+			for _ = 1, math.floor(TRY_TIME / TRY_EVERY) - 1 do
+				task.wait(TRY_EVERY)
+				if trying ~= token then
+					return
+				end
 				effects.preview(effect, item.id)
 			end
 		end)

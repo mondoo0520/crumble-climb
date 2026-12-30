@@ -14,6 +14,7 @@ local Reach = harness.load("ReplicatedStorage/Shared/Reach")
 local Validator = harness.load("ServerScriptService/Server/Tower/Validator")
 local Planner = harness.load("ServerScriptService/Server/Tower/Planner")
 local SectionList = harness.load("ServerScriptService/Server/Tower/SectionList")
+local Steps = harness.load("ServerScriptService/Server/Tower/Steps")
 local move = Config.Move
 local only: { [string]: boolean } = {}
 for _, id in process.args do
@@ -455,6 +456,40 @@ caught("wrong bounce power", index.BounceChain, "does not match its bouncer", fu
 		end
 	end
 end)
+
+-- Climbing order of the platforms (what the client shows as the next one)
+for _, section in SectionList do
+	for tier = 1, 3 do
+		for seed = 1, 8 do
+			local ctx = context(tier, seed)
+			local layout = section.layout(ctx)
+			local numbers = Steps.order(layout)
+			local count, highest, bare = 0, 0, 0
+			for _, e in layout.elements do
+				if e.kind == "platform" then
+					local n = numbers[e]
+					count += if n then 1 else 0
+					highest = math.max(highest, n or 0)
+					bare += if n then 0 else 1
+				end
+			end
+			local name = `{section.id} tier {tier} seed {seed} steps`
+			check(count > 0 and count == highest, `{name}: {count} numbers up to {highest}`)
+			check(bare == 0, `{name}: {bare} platforms without a number`)
+			-- Climbing never goes back to an earlier number.
+			local at = 0
+			for _, hop in layout.hops do
+				for e, n in numbers do
+					local top = e.pos.Y + e.size.Y / 2
+					if math.abs(hop.to.Y - top) < 0.1 and math.abs(hop.to.X - e.pos.X) <= e.size.X / 2 and math.abs(hop.to.Z - e.pos.Z) <= e.size.Z / 2 then
+						check(n >= at, `{name}: from {at} back to {n}`)
+						at = math.max(at, n)
+					end
+				end
+			end
+		end
+	end
+end
 
 for _, line in summary do
 	print(line)

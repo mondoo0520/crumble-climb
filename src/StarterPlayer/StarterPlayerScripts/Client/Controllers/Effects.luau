@@ -16,6 +16,8 @@ local Styles = require(script:WaitForChild("Styles"))
 local fx = Config.Effects
 local MODULE_TIMEOUT = 10
 local BURST_LIMIT = 200
+local PREVIEW_SLOW = 3 -- a real effect is over in a third of a second, too short to judge it
+local STAGE = { Size = 10, Thick = 0.1, Time = 1.1, Color = Color3.fromRGB(43, 34, 58) } -- dark ground for a try-on
 
 -- Which attribute dresses which effect. Denied is private feedback and always looks the same.
 local SLOTS: { [string]: string } = {
@@ -31,6 +33,8 @@ local Effects = {}
 
 local renderer: Renderer.Renderer? = nil
 local remote: RemoteEvent? = nil
+local stage: Part? = nil
+local stageUntil = 0
 local fallSpeed = 0 -- fastest fall since the last landing or air move
 local own, received, droppedRange, droppedGone = 0, 0, 0, 0
 
@@ -38,6 +42,17 @@ local function rootOf(owner: Player): BasePart?
 	local character = owner.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	return if root and root:IsA("BasePart") then root else nil
+end
+
+-- Effects at the feet are drawn a fixed way below the root. Small bodies have their root lower: without this
+-- the effect would lie under the floor.
+local function lift(name: string, root: BasePart?): Vector3
+	local humanoid = root and root.Parent and root.Parent:FindFirstChildOfClass("Humanoid")
+	if not root or not humanoid or (name ~= "DoubleJump" and name ~= "Land") then
+		return Vector3.zero
+	end
+	local soles = humanoid.HipHeight + root.Size.Y / 2
+	return Vector3.yAxis * math.max(0, fx.FeetOffset - soles)
 end
 
 -- Returns how many instances the effect uses.
@@ -48,7 +63,8 @@ local function draw(owner: Player, name: string, position: Vector3, direction: V
 	end
 	local slot = SLOTS[name]
 	local style = Styles.get(if slot then owner:GetAttribute(slot) else nil)
-	return target.play(name, style, position, direction, rootOf(owner), os.clock())
+	local root = rootOf(owner)
+	return target.play(name, style, position + lift(name, root), direction, root, os.clock())
 end
 
 local function onFired(name: string, info: { position: Vector3, direction: Vector3? })
@@ -88,7 +104,24 @@ local function onReceived(userId: number, name: string, position: Vector3, direc
 	draw(sender, name, position, direction)
 end
 
+-- Most looks are pale and so is the plaza floor.
+local function showStage(root: BasePart)
+	local disc = stage
+	if not disc then
+		return
+	end
+	local humanoid = root.Parent and root.Parent:FindFirstChildOfClass("Humanoid")
+	local soles = if humanoid then humanoid.HipHeight + root.Size.Y / 2 else fx.FeetOffset
+	disc.CFrame = CFrame.new(root.Position - Vector3.yAxis * soles) * CFrame.Angles(0, 0, math.pi / 2)
+	disc.Transparency = 0.1
+	stageUntil = os.clock() + STAGE.Time
+end
+
 local function onFrame()
+	if stage and stageUntil > 0 and os.clock() >= stageUntil then
+		stageUntil = 0
+		stage.Transparency = 1
+	end
 	if renderer then
 		renderer.step(os.clock())
 	end
@@ -155,14 +188,23 @@ local function installDebug()
 end
 
 -- Shop try-on: plays one effect at the own character with the given look, whatever is equipped.
+-- Slowed down. Nobody moves meanwhile, so a dash streak crosses the view by itself.
 function Effects.preview(name: string, styleId: string): boolean
 	local target = renderer
 	local root = rootOf(player)
 	if not target or not root or not SLOTS[name] then
 		return false
 	end
+	showStage(root)
+	local style, now = Styles.get(styleId), os.clock()
+	local camera = Workspace.CurrentCamera
+	if name == "Dash" and camera then
+		local side = camera.CFrame.RightVector
+		target.play(name, style, root.Position - side * Config.Move.DashDistance / 2, side, nil, now, PREVIEW_SLOW)
+		return true
+	end
 	local look = root.CFrame.LookVector
-	target.play(name, Styles.get(styleId), root.Position, if name == "WallKick" then -look else look, root, os.clock())
+	target.play(name, style, root.Position + lift(name, root), if name == "WallKick" then -look else look, root, now, PREVIEW_SLOW)
 	return true
 end
 
@@ -178,6 +220,18 @@ end
 
 function Effects.init()
 	renderer = Renderer.new(Workspace)
+	local disc = Instance.new("Part")
+	disc.Name = "TryOnStage"
+	disc.Shape = Enum.PartType.Cylinder
+	disc.Size = Vector3.new(STAGE.Thick, STAGE.Size, STAGE.Size)
+	disc.Color = STAGE.Color
+	disc.Material = Enum.Material.SmoothPlastic
+	disc.Transparency = 1
+	disc.Anchored = true
+	disc.CanCollide, disc.CanTouch, disc.CanQuery = false, false, false
+	disc.CastShadow = false
+	disc.Parent = Workspace
+	stage = disc
 end
 
 function Effects.start()

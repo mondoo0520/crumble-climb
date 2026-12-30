@@ -25,6 +25,8 @@
 | `...Client.Controllers.Obstacles` | B | 움직이는 장애물 계산, 위험물 닿음 처리 |
 | `...Client.Controllers.HUD`와 그 아래 모듈, `...Client.Controllers.Profile` | I1, I2 (M3) | HUD와 창. M1의 임시 표시 `TempHud`는 M3에서 지웠다 |
 | `...Client.Controllers.Arrival`, `GhostLook`, `Quake`, `Finale` | 리드 | 옮겨진 층의 첫 발판으로 카메라 돌리기, 유령의 푸른빛, 무너지기 3초 전 흔들림, 정상 종의 흔들림과 반짝이. 보이는 것만 바꾸고 판정은 없다 |
+| `...Client.Controllers.Guide`, `SeeThrough` | 리드 | 다음에 밟을 발판 하나를 금색으로 빛내기(`Step` 순서, 몸이 있는 층 기준, 끝나면 도착판과 나가는 디딤돌), 카메라와 몸 사이에 온 도장대·가판대·종 기둥을 흐리게 하기. 보이는 것만 바꾼다 |
+| `...Server.Tower.Steps` | 리드 | `Steps.order(layout)`: 발판을 오르는 순서대로 1, 2, 3...으로 센다. 순수 계산 |
 | `Workspace.Lobby` | 리드(M1 임시), E(M4) | 광장 |
 | `Workspace.Tower` | B가 실행 중에 만든다 | 탑 |
 
@@ -136,6 +138,7 @@ Config.AntiCheat = { MinFloorSeconds = 3 }
 
 **탑 인스턴스의 속성** (B가 쓴다)
 - `Workspace.Tower.Floor<n>`: `Index`, `SectionId`, `Tier`, `State` (`"Ready"`, `"Warn"`, `"Collapsed"`), `First` (Vector3, 첫 발판의 월드 위치. 클라이언트가 카메라를 이쪽으로 돌린다).
+- 층 안의 발판 파트: `Step` (오르는 순서, 1부터 빠짐없이). 벽과 고정판(시작, 도착, 디딤돌)에는 없다. `Guide`가 읽는다.
 - 움직이는 파트: `K_Type` (`"mover"`, `"spinner"`, `"vanish"`), `K_Base` (CFrame), `K_Offset` (Vector3), `K_Axis` (Vector3), `K_Period`, `K_Phase`, `K_On`. 계산식은 5.4절.
 - 위험물 파트: `Hazard = true`. 튕김 발판: `Bounce = <높이>`.
 
@@ -485,7 +488,7 @@ Shop.debug.equip(player, id: string): (boolean, string)
 
 - 하위 에이전트는 셸 명령(Lune, node, 내보내기)을 돌리지 않는다. 파일과 Studio 편집만 하고, 돌려야 할 명령을 보고에 적는다. 테스트 실행과 Studio 내보내기는 리드가 한다.
 - 라운드 (리드): `Round.Ended` 신호가 판마다 한 번 결과 행(`RoundResult`와 같은 행)을 준다. 플레이어 속성 `WT_InTower`는 이번 판에 탑에 들어간 뒤 true다 (메뉴 숨김 기준).
-- 효과 (리드): `Effects.preview(name, styleId): boolean`(입어 보기), 자기 플레이어 속성 `WT_ReduceFx`가 true면 남의 효과를 그리지 않는다.
+- 효과 (리드): `Effects.preview(name, styleId): boolean`(입어 보기. 세 배 느리게, 발밑에 어두운 판을 깔고 보여 준다. 대시는 몸 앞을 가로지른다), 자기 플레이어 속성 `WT_ReduceFx`가 true면 남의 효과를 그리지 않는다.
 - `Services.Data`에 더 있는 것: `Data.flush(player): boolean`(바로 저장, 기다린다), `Data.sync(player)`(`ProfileSync`만 다시 보낸다), `Data.Closed` 신호(마지막 저장 끝), `Data.today()`(UTC 날짜 번호). `Data.update`에 준 함수가 오류를 내면 프로필을 전부 되돌린다.
 - `ProfileSync.passes`는 `Data`가 `Defs.Products`를 **배열**로 보고 `kind == "pass"`인 줄마다 `Purchase.owns(player, key)`를 물어 채운다. 패스 소유가 바뀌면 H가 `Data.sync(player)`를 부른다.
 - `Reward.grant(player, base, reason, sku?)`: `sku`는 분석에 남는 상품 이름이다 (코인 묶음 이름). `Reward.spend`의 `reason`도 분석의 상품 이름으로 남으니 치장 id를 넣는다.

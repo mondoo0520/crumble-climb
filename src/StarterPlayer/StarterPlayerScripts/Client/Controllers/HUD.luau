@@ -132,6 +132,17 @@ function HUD.mount(parent: Instance, subject: Instance, round: Instance, movemen
 	fit()
 end
 
+-- On phones a window reaches over the control cards and the touch dash button: both wait until it closes.
+local function clearSides(open: boolean)
+	Cards.cover(open)
+	local parent = guis[1] and guis[1].Parent
+	local touch = parent and parent:FindFirstChild("DashTouch")
+	local dash = touch and touch:FindFirstChild("DashButton", true)
+	if dash and dash:IsA("GuiObject") then
+		dash.Visible = not open
+	end
+end
+
 function HUD.update()
 	local now = climbing()
 	if now and not wasClimbing then
@@ -143,6 +154,7 @@ function HUD.update()
 	Charge.update()
 	Menu.update()
 	Hint.update(Windows.current() == nil)
+	clearSides(Windows.current() ~= nil)
 end
 
 function HUD.showResult(rows: { any })

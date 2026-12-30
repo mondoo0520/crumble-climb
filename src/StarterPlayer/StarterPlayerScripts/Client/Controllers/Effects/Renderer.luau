@@ -15,6 +15,7 @@ type Band = { tail: Attachment, head: Attachment, beam: Beam }
 type Dust = { at: Attachment, emitter: ParticleEmitter }
 type Live = {
 	startAt: number,
+	slow: number, -- 1 is normal speed, 3 takes three times as long
 	life: number,
 	origin: Vector3,
 	direction: Vector3,
@@ -42,7 +43,8 @@ export type Renderer = {
 		position: Vector3,
 		direction: Vector3?,
 		root: BasePart?,
-		now: number
+		now: number,
+		slow: number?
 	) -> number,
 	step: (now: number) -> (),
 	stats: () -> Stats,
@@ -130,6 +132,7 @@ function Renderer.new(parent: Instance): Renderer
 	for _ = 1, fx.MaxLive do
 		table.insert(idle, {
 			startAt = 0,
+			slow = 1,
 			life = 1,
 			origin = Vector3.zero,
 			direction = Vector3.zAxis,
@@ -226,11 +229,12 @@ function Renderer.new(parent: Instance): Renderer
 		emitter.LightEmission = style.glow
 		emitter.Acceleration = style.dustDrag
 		emitter.SpreadAngle = spread
+		emitter.TimeScale = 1 / e.slow
 		emitter:Emit(count)
 	end
 
 	local function update(e: Live, now: number)
-		local age = now - e.startAt
+		local age = (now - e.startAt) / e.slow
 		local t = math.clamp(age / (if e.ring then e.ringLife else e.life), 0, 1)
 		local fade = math.round((1 - e.opacity * (1 - t)) * FADE_STEPS)
 
@@ -271,7 +275,8 @@ function Renderer.new(parent: Instance): Renderer
 		position: Vector3,
 		direction: Vector3?,
 		root: BasePart?,
-		now: number
+		now: number,
+		slow: number?
 	): number
 		if #idle == 0 then
 			droppedCap += 1
@@ -280,6 +285,7 @@ function Renderer.new(parent: Instance): Renderer
 		local e = table.remove(idle) :: Live
 		local feet = position - Vector3.yAxis * fx.FeetOffset
 		e.startAt = now
+		e.slow = math.max(1, slow or 1)
 		e.origin = feet
 		e.opacity = style.opacity
 		e.reach = 0
@@ -323,7 +329,7 @@ function Renderer.new(parent: Instance): Renderer
 	function self.step(now: number)
 		for index = #live, 1, -1 do
 			local e = live[index]
-			if now - e.startAt >= e.life then
+			if now - e.startAt >= e.life * e.slow then
 				release(index)
 			else
 				update(e, now)
