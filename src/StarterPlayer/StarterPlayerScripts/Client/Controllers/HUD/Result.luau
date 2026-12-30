@@ -182,7 +182,10 @@ function Result.build(ctx: Windows.Context)
 				line.root.BackgroundTransparency = if index == ownIndex then 0 else 1
 				line.place.Text = if row.place > 0 then `{row.place}등` else "-"
 				line.name.Text = row.name .. (if row.ghost then " (유령)" else "")
-				line.floor.Text = if row.place > 0 or row.summit then "정상" else `{row.floor}개 층`
+				line.floor.Text = if row.place > 0 or row.summit
+					then "정상"
+					elseif row.floor > 0 then `{row.floor}개 층`
+					else "참가" -- the coins of taking part need a name
 				line.coins.Text = "+" .. kit.number(row.coins)
 			end
 		end

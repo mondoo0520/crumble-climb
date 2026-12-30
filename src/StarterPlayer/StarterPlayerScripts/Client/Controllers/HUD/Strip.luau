@@ -150,8 +150,9 @@ function Strip.update()
 	end
 
 	local current = math.max(1, numberOf(env.subject, "WT_Current"))
-	floor.Text = if not active then `-/{FLOORS}` elseif current > FLOORS then "정상" else `{current}/{FLOORS}`
-	floor.TextColor3 = if env.subject:GetAttribute("WT_Ghost") == true then COLOR.SkyLight else COLOR.Light
+	local inTower = env.subject:GetAttribute("WT_InTower") == true
+	floor.Text = if not active or not inTower then `{FLOORS}층` elseif current > FLOORS then "정상" else `{current}/{FLOORS}`
+	floor.TextColor3 = if inTower and env.subject:GetAttribute("WT_Ghost") == true then COLOR.SkyLight else COLOR.Light
 	coins.Text = UiKit.shortNumber(Profile.coins())
 end
 

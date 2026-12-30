@@ -17,9 +17,9 @@ local TAG = "WT_Display"
 local cfg = Config.Lobby.Display
 -- Slots that can be shown, the effect that shows them and their name on the label.
 local SLOTS: { [string]: { effect: string, name: string } } = {
-	trail = { effect = "DoubleJump", name = "꼬리" },
-	dash = { effect = "Dash", name = "대시" },
-	land = { effect = "Land", name = "착지" },
+	trail = { effect = "DoubleJump", name = "점프 효과" },
+	dash = { effect = "Dash", name = "대시 효과" },
+	land = { effect = "Land", name = "착지 효과" },
 }
 
 type Show = { label: BillboardGui?, thread: thread?, index: number }

@@ -374,6 +374,54 @@ do
 	State.tick(s, 620)
 	equal(s.phase, "Ending", "safety cap")
 
+	-- The last climber gets a moment on the summit.
+	local slow = table.clone(config) :: any
+	slow.Round = table.clone(config.Round)
+	slow.Round.SummitStay = 7
+	s = active({ 1 }, slow)
+	climb(s, 1, 20)
+	State.tick(s, 60)
+	State.tick(s, 66.9)
+	equal(s.phase, "Active", "stays on the summit for a moment")
+	State.tick(s, 67)
+	equal(s.phase, "Ending", "then the round ends")
+
+	-- A player on a falling floor falls with it for a moment and is moved then.
+	local drop = table.clone(config) :: any
+	drop.Round = table.clone(config.Round)
+	drop.Round.GhostDrop = 0.6
+	s = active({ 1 }, drop)
+	walkIn(s, 1, 21)
+	drain(s)
+	State.collapseNow(s, 30)
+	local fell = drain(s)
+	check(find(fell, "move") == nil and find(fell, "ghost") == nil, "falls first")
+	State.observe(s, 1, 30.4, drop.Tower.Origin + Vector3.new(0, -20, 0), false, false, false)
+	State.tick(s, 30.5)
+	check(find(drain(s), "move") == nil, "the fall check leaves them alone")
+	State.tick(s, 30.6)
+	fell = drain(s)
+	check(find(fell, "ghost") ~= nil and find(fell, "move").floor == 2, "then goes on one floor up as a ghost")
+	State.tick(s, 31)
+	check(find(drain(s), "move") == nil, "moved once")
+	equal(s.records[1].strikes, 0, "the fall is no cheating")
+
+	-- Coins for taking part: only for players who left the ground, and before the results go out.
+	local fair = table.clone(config) :: any
+	fair.Reward = table.clone(config.Reward)
+	fair.Reward.TryHeight = 6
+	s = active({ 1, 2, 3 }, fair)
+	walkIn(s, 1, 21)
+	walkIn(s, 2, 21)
+	State.observe(s, 1, 22, fair.Tower.Origin + Vector3.new(0, 7, 0), true, false, false)
+	check(s.records[1].tried and not s.records[2].tried and not s.records[3].tried, "a jump counts as climbing, standing does not")
+	drain(s)
+	State.force(s, "Ending", 30)
+	list = drain(s)
+	equal(find(list, "part").id, 1, "coins for taking part")
+	check(find(list, "part", 2) == nil and find(list, "part", 3) == nil, "none for standing around")
+	check(list[1].kind == "part" and list[2].kind == "phase", "they come before the results")
+
 	s = active({ 1 })
 	State.tick(s, 20 + 336) -- one long hitch
 	equal(s.schedule.collapsed, 1, "a long hitch drops one floor, not all")

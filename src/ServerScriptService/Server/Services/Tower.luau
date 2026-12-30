@@ -139,6 +139,18 @@ local function layoutFor(entry: Planner.Entry): (Validator.Layout?, string, numb
 	return nil, Config.Validate.FallbackSection, attempts
 end
 
+-- Where the first jump of a floor lands, floor-local. Clients turn the camera there.
+local function firstStep(layout: Validator.Layout): Vector3?
+	local start, half = Config.Tower.StartLocal, Config.Tower.StartSize / 2
+	for _, hop in layout.hops do
+		local off = hop.to - start
+		if math.abs(off.X) > half.X or math.abs(off.Z) > half.Z then
+			return hop.to
+		end
+	end
+	return nil
+end
+
 -- Section ids for floor 1 and up, used by every build until setPlan(nil). Tiers and seeds stay as planned.
 function Tower.setPlan(ids: { string }?)
 	planned = if ids then table.clone(ids) else nil
@@ -191,6 +203,8 @@ function Tower.build(seed: number)
 		if layout then
 			Builder.build(layout, floor, origins[n], theme, look)
 			Builder.props(layout, floor, origins[n], theme, look, n == 1)
+			local first = firstStep(layout)
+			floor:SetAttribute("First", if first then origins[n] * first else nil)
 		else
 			warn(`[Tower] floor {n} has no valid layout (seed {seed})`)
 		end

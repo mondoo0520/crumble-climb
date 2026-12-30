@@ -13,14 +13,17 @@ local Net = require(ReplicatedStorage.Shared.Net)
 
 local Cards = require(script.Cards)
 local Charge = require(script.Charge)
+local Hint = require(script.Hint)
 local Menu = require(script.Menu)
 local MiniTower = require(script.MiniTower)
 local Strip = require(script.Strip)
 local Toasts = require(script.Toasts)
+local Tokens = require(script.Tokens)
 local UiKit = require(script.UiKit)
 local Windows = require(script.Windows)
 
 local SCALE = Config.Ui.Scale
+local HIT_TIPS = 2 -- how often a session explains why a hazard sent the player back
 
 type Bounds = { name: string, x: number, y: number, w: number, h: number, core: boolean? }
 
@@ -95,6 +98,7 @@ function HUD.mount(parent: Instance, subject: Instance, round: Instance, movemen
 	always.tower = MiniTower.create(env)
 	always.charge = Charge.create(env)
 	Toasts.create(env)
+	Hint.create(env)
 	cards = Cards.create(env)
 	menu = Menu.create(env)
 
@@ -138,6 +142,7 @@ function HUD.update()
 	MiniTower.update()
 	Charge.update()
 	Menu.update()
+	Hint.update(Windows.current() == nil)
 end
 
 function HUD.showResult(rows: { any })
@@ -289,6 +294,25 @@ local function loadMovement(): any
 	return nil
 end
 
+-- Says what happened the first times a hazard sends the player back.
+local function explainHits()
+	local module = script.Parent:FindFirstChild("Obstacles")
+	if not module or not module:IsA("ModuleScript") then
+		return
+	end
+	local ok, obstacles = pcall(require :: any, module)
+	if not ok or type(obstacles) ~= "table" or not obstacles.Hit then
+		return
+	end
+	local hits = 0
+	obstacles.Hit:Connect(function()
+		hits += 1
+		if hits <= HIT_TIPS then
+			Toasts.push("빨간 것에 닿으면 시작 발판으로 돌아가요", Tokens.Color.RedLight, true)
+		end
+	end)
+end
+
 function HUD.init() end
 
 function HUD.start()
@@ -309,6 +333,7 @@ function HUD.start()
 		end
 	end)
 	task.spawn(Cards.start)
+	explainHits()
 	task.spawn(function()
 		while true do
 			HUD.update()
@@ -317,7 +342,14 @@ function HUD.start()
 	end)
 
 	Net.get("Notice").OnClientEvent:Connect(Toasts.notice)
-	Net.get("RoundResult").OnClientEvent:Connect(HUD.showResult)
+	Net.get("RoundResult").OnClientEvent:Connect(function(rows: { any })
+		for _, row in rows do
+			if row.userId == player.UserId then -- nothing to show to somebody who stayed in the plaza
+				HUD.showResult(rows)
+				return
+			end
+		end
+	end)
 	Net.get("FloorCleared").OnClientEvent:Connect(function(floor: number, coins: number)
 		Toasts.floorCleared(floor)
 		Strip.gain(coins)

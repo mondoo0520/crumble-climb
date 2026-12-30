@@ -249,8 +249,14 @@ local function run(command: State.Command)
 		warn(`[Round] position jumps of user {id} are undone for the rest of this round`)
 	elseif player and kind == "ghost" then
 		Net.get("Notice"):FireClient(player, "Ghost")
+	elseif player and kind == "part" then
+		local coins, bonus = Reward.part(player)
+		State.credit(state, id, coins, bonus)
 	elseif player and kind == "move" then
 		moveTo(player, if floor == 0 then plazaCFrame() else tower.startCFrame(floor))
+		if floor > 0 then
+			Net.get("Notice"):FireClient(player, "Arrive", floor) -- the client turns the camera
+		end
 	end
 end
 

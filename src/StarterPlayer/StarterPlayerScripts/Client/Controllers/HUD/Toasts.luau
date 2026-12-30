@@ -85,12 +85,12 @@ function Toasts.notice(code: string, a: any, b: any)
 	elseif code == "Collapse" then
 		Toasts.push(`{a}층이 무너졌어요`, COLOR.RedLight)
 	elseif code == "Ghost" then
-		Toasts.push("유령이 됐어요. 코인은 절반만 받아요", COLOR.SkyLight, true)
+		Toasts.push("유령이 됐어요! 여기서 계속 올라요 (코인은 절반)", COLOR.SkyLight, true)
 	elseif code == "Finish" then
 		Toasts.push(if type(a) == "number" and a > 0 then `{a}등으로 정상 도착!` else "정상 도착!", COLOR.Gold, true)
 	elseif code == "Speedup" then
 		local factor = if type(b) == "number" and b > 0 then string.format(" x%.1f", 1 / b) else ""
-		Toasts.push("누군가 정상에 도착! 붕괴가 빨라져요" .. factor, COLOR.MintLight)
+		Toasts.push("완등자가 나왔어요! 붕괴가 빨라져요" .. factor, COLOR.MintLight)
 	end
 end
 

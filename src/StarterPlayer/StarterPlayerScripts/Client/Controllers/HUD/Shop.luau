@@ -22,16 +22,17 @@ local CARD_HEIGHT = 100
 local COLUMNS, COLUMNS_FLAT = 4, 3
 local FLAT_ASPECT = 2 -- a body wider than this times its height is a phone
 local ANSWER_TIME = 4 -- seconds to wait for ShopResult
-local TRY_TIME, TRY_AGAIN = 1.3, 0.65 -- the window steps aside this long; second showing of the effect
+local TRY_TIME, TRY_AGAIN = 2, 1 -- the window steps aside this long; second showing of the effect
 
 local SPECIAL = "special"
 local TABS = {
-	{ id = "trail", text = "자취", icon = "trail" },
-	{ id = "dash", text = "대시", icon = "dash" },
-	{ id = "land", text = "착지", icon = "land" },
-	{ id = "bell", text = "종", icon = "bell" },
-	{ id = "title", text = "칭호", icon = "title" },
-	{ id = SPECIAL, text = "특별", icon = "sparkle" },
+	-- about: when the thing shows up
+	{ id = "trail", text = "점프", icon = "trail", about = "이단 점프·벽 차기" },
+	{ id = "dash", text = "대시", icon = "dash", about = "대시할 때" },
+	{ id = "land", text = "착지", icon = "land", about = "착지할 때" },
+	{ id = "bell", text = "종", icon = "bell", about = "정상 도착 종소리" },
+	{ id = "title", text = "칭호", icon = "title", about = "이름 위에 표시" },
+	{ id = SPECIAL, text = "특별", icon = "sparkle", about = "특별" },
 }
 -- The effect that shows a slot; bells and titles have none.
 local PREVIEW: { [string]: string } = { trail = "DoubleJump", dash = "Dash", land = "Land" }
@@ -353,6 +354,11 @@ function Shop.build(ctx: Windows.Context)
 			Toasts.push("지금은 입어 볼 수 없어요", nil, true)
 			return false
 		end
+		for _, tab in TABS do
+			if tab.id == item.slot then
+				Toasts.push(`미리 보기: {tab.about}`, nil, true)
+			end
+		end
 		counter += 1
 		local token = counter
 		trying = token
@@ -437,7 +443,7 @@ function Shop.build(ctx: Windows.Context)
 			nameLabel.TextSize = if (utf8.len(item.name) or 0) > 10 then 13 else tokens.Text.Strong
 			for _, tab in TABS do
 				if tab.id == item.slot then
-					slotLabel.Text = tab.text
+					slotLabel.Text = tab.about
 				end
 			end
 		end

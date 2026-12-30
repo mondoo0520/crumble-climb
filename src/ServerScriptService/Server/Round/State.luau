@@ -27,6 +27,9 @@ export type Record = {
 	bonus: number,
 	step: number, -- bots only: seconds per floor
 	tookPart: boolean, -- was in the tower this round; a rejoin does not reset it
+	dropUntil: number?, -- falling along with a floor until then
+	newGhost: boolean, -- not told yet that this is a ghost now
+	tried: boolean, -- left the ground of a floor at least once
 	early: boolean, -- touched the goal of the current floor before the floor timer ran out
 	lastAt: number, -- time of the last tracked position sample, 0 = none
 	lastX: number,
@@ -38,6 +41,7 @@ export type Record = {
 	strikes: number, -- samples that moved farther than a character can
 }
 -- kind: "phase" (phase), "warn" / "collapse" (floor), "ghost" (id), "move" (id, floor; 0 = plaza),
+-- "part" (id): climbed this round and is still here at the end,
 -- "clear" (id, floor, ghost), "finish" (id, place; 0 = ghost), "speedup" (interval, factor),
 -- "strike" (id): from now on position jumps of this player are undone
 export type Command = {
@@ -71,6 +75,7 @@ export type State = {
 	capAt: number, -- end of a round without collapses
 	fast: boolean, -- test mode: no floor timer, no jump checks
 	finishers: number,
+	doneAt: number?, -- since when everyone in the tower is on the summit
 	schedule: any, -- Schedule.Schedule?, only during and after Active
 	records: { [number]: Record },
 	commands: { Command },
@@ -94,6 +99,9 @@ local function clearRecord(r: Record)
 	r.coins = 0
 	r.bonus = 0
 	r.tookPart = false
+	r.tried = false
+	r.dropUntil = nil
+	r.newGhost = false
 	r.early = false
 	r.lastAt = 0
 	r.lastX = 0
@@ -117,6 +125,7 @@ function State.new(config: any, now: number): State
 		capAt = 0,
 		fast = false,
 		finishers = 0,
+		doneAt = nil,
 		schedule = nil,
 		records = {},
 		commands = {},
@@ -148,6 +157,11 @@ end
 
 -- The server moves this character: the next samples jump and must not count as cheating.
 local function move(s: State, r: Record, now: number, floor: number)
+	r.dropUntil = nil
+	if r.newGhost then
+		r.newGhost = false
+		push(s, { kind = "ghost", id = r.id })
+	end
 	r.nextFallCheck = now + MOVE_GRACE
 	r.lastAt = 0
 	r.trackFrom = now + TRACK_GRACE
@@ -227,12 +241,15 @@ local function haunt(s: State, r: Record, collapsed: number, now: number)
 	r.current = collapsed + 1
 	r.floorSince = now
 	if r.entered and r.connected and not r.bot then
-		if not wasGhost then
-			push(s, { kind = "ghost", id = r.id })
-		end
+		r.newGhost = r.newGhost or not wasGhost
 		-- After the last floor the round is over and everyone goes to the plaza anyway.
 		if collapsed < s.config.Tower.Floors then
-			move(s, r, now, r.current)
+			local drop = s.config.Round.GhostDrop or 0
+			if drop > 0 then
+				r.dropUntil = now + drop -- tick moves them then
+			else
+				move(s, r, now, r.current)
+			end
 		end
 	end
 end
@@ -247,6 +264,8 @@ function State.join(s: State, id: number, name: string, now: number, botStep: nu
 	end
 	r.connected = true
 	r.entered = false
+	r.dropUntil = nil
+	r.newGhost = false
 	r.floorSince = now
 	r.lastAt = 0
 	if s.phase == "Active" then
@@ -270,6 +289,7 @@ local function startIntermission(s: State, now: number)
 	s.skip = false
 	s.schedule = nil
 	s.finishers = 0
+	s.doneAt = nil
 	for id, r in s.records do
 		if r.connected and not r.bot then
 			clearRecord(r)
@@ -298,6 +318,12 @@ end
 local function startEnding(s: State, now: number)
 	s.phase = "Ending"
 	s.phaseEndsAt = now + s.config.Round.Ending
+	-- Before the phase command, so that the result rows already hold these coins.
+	for id, r in s.records do
+		if r.connected and r.tried and not r.bot then
+			push(s, { kind = "part", id = id })
+		end
+	end
 	push(s, { kind = "phase", phase = "Ending" })
 end
 
@@ -351,6 +377,7 @@ function State.touchGoal(s: State, id: number, n: number, now: number): boolean
 		r.early = true -- counts later, even if the player has climbed on by then
 		return false
 	end
+	r.tried = true
 	r.floor += 1
 	r.current = n + 1
 	r.floorSince = now
@@ -427,6 +454,14 @@ function State.observe(
 			enter(s, r, now)
 		end
 		return
+	end
+	if r.dropUntil then
+		r.lastAt = 0
+		return
+	end
+	local try = s.config.Reward.TryHeight
+	if try and y >= (r.current - 1) * tower.FloorHeight + try then
+		r.tried = true
 	end
 	if not s.fast and jumped(s, r, now, x, y, z) then
 		r.strikes += 1
@@ -509,6 +544,11 @@ function State.tick(s: State, now: number)
 			end
 		end
 	end
+	for _, r in s.records do
+		if r.dropUntil and now >= r.dropUntil then
+			move(s, r, now, r.current)
+		end
+	end
 	local event, floor = Schedule.step(s.schedule, now)
 	while event do
 		if event == "warn" then
@@ -519,7 +559,10 @@ function State.tick(s: State, now: number)
 		event, floor = Schedule.step(s.schedule, now)
 	end
 	s.phaseEndsAt = if s.collapseOn then Schedule.endsAt(s.schedule) else s.capAt
-	if Schedule.done(s.schedule) or allDone(s) or (not s.collapseOn and now >= s.capAt) then
+	-- The last one up gets a moment with the bell and the view.
+	s.doneAt = if allDone(s) then s.doneAt or now else nil
+	local rested = s.doneAt ~= nil and now - s.doneAt >= (s.config.Round.SummitStay or 0)
+	if Schedule.done(s.schedule) or rested or (not s.collapseOn and now >= s.capAt) then
 		startEnding(s, now)
 	end
 end

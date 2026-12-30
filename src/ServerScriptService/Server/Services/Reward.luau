@@ -21,6 +21,7 @@ local REASONS: { [string]: string } = {
 	floor = Enum.AnalyticsEconomyTransactionType.Gameplay.Name,
 	finish = Enum.AnalyticsEconomyTransactionType.Gameplay.Name,
 	place = Enum.AnalyticsEconomyTransactionType.Gameplay.Name,
+	part = Enum.AnalyticsEconomyTransactionType.Gameplay.Name,
 	attendance = Enum.AnalyticsEconomyTransactionType.TimedReward.Name,
 	purchase = Enum.AnalyticsEconomyTransactionType.IAP.Name,
 	debug = "Debug",
@@ -150,6 +151,11 @@ function Reward.finish(player: Player, place: number): (number, number)
 	local total, bonus = Reward.grant(player, Config.Reward.Finish, "finish")
 	local placeTotal, placeBonus = Reward.grant(player, RewardMath.place(Config.Reward, place), "place")
 	return total + placeTotal, bonus + placeBonus
+end
+
+-- For taking part, whatever the result.
+function Reward.part(player: Player): (number, number)
+	return Reward.grant(player, Config.Reward.TakePart, "part")
 end
 
 function Reward.resetRound(player: Player)

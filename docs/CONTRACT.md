@@ -24,6 +24,7 @@
 | `...Client.Controllers.Movement` | A | 이동기 효과, 입력 버튼 |
 | `...Client.Controllers.Obstacles` | B | 움직이는 장애물 계산, 위험물 닿음 처리 |
 | `...Client.Controllers.HUD`와 그 아래 모듈, `...Client.Controllers.Profile` | I1, I2 (M3) | HUD와 창. M1의 임시 표시 `TempHud`는 M3에서 지웠다 |
+| `...Client.Controllers.Arrival`, `GhostLook`, `Quake`, `Finale` | 리드 | 옮겨진 층의 첫 발판으로 카메라 돌리기, 유령의 푸른빛, 무너지기 3초 전 흔들림, 정상 종의 흔들림과 반짝이. 보이는 것만 바꾸고 판정은 없다 |
 | `Workspace.Lobby` | 리드(M1 임시), E(M4) | 광장 |
 | `Workspace.Tower` | B가 실행 중에 만든다 | 탑 |
 
@@ -93,9 +94,11 @@ Config.Round = {
 	FirstCollapse = 70, CollapseInterval = 38, CollapseWarn = 10,
 	FinishSpeedup = 0.9, MinInterval = 22,
 	CollapseEnabled = true,
+	GhostDrop = 0.6, SummitStay = 7,
 }
 Config.Reward = {
 	FloorBase = 10, FloorStep = 2, Finish = 100, Place = {50, 30, 20}, GhostFactor = 0.5,
+	TakePart = 20, TryHeight = 6,
 }
 Config.AntiCheat = { MinFloorSeconds = 3 }
 ```
@@ -132,7 +135,7 @@ Config.AntiCheat = { MinFloorSeconds = 3 }
 | `WT_FxTrail`, `WT_FxDash`, `WT_FxLand`, `WT_FxBell` | string | 장착한 치장 id (빈 글자는 기본). M3에서 상점이 쓴다. 이름만 잡아 둔다 |
 
 **탑 인스턴스의 속성** (B가 쓴다)
-- `Workspace.Tower.Floor<n>`: `Index`, `SectionId`, `Tier`, `State` (`"Ready"`, `"Warn"`, `"Collapsed"`).
+- `Workspace.Tower.Floor<n>`: `Index`, `SectionId`, `Tier`, `State` (`"Ready"`, `"Warn"`, `"Collapsed"`), `First` (Vector3, 첫 발판의 월드 위치. 클라이언트가 카메라를 이쪽으로 돌린다).
 - 움직이는 파트: `K_Type` (`"mover"`, `"spinner"`, `"vanish"`), `K_Base` (CFrame), `K_Offset` (Vector3), `K_Axis` (Vector3), `K_Period`, `K_Phase`, `K_On`. 계산식은 5.4절.
 - 위험물 파트: `Hazard = true`. 튕김 발판: `Bounce = <높이>`.
 
@@ -141,8 +144,8 @@ Config.AntiCheat = { MinFloorSeconds = 3 }
 | 이름 | 방향 | 인자 | 뜻 |
 |---|---|---|---|
 | `FloorCleared` | 서버→클라 | `floor: number, coins: number` | 층 통과 연출용 |
-| `Notice` | 서버→클라 | `code: string, a: any?, b: any?` | `"RoundStart"`, `"Warn"`(a=층), `"Collapse"`(a=층), `"Ghost"`, `"Finish"`(a=순위, 유령은 0), `"Speedup"`(a=새 간격 초, b=처음 간격 대비 배율) |
-| `RoundResult` | 서버→클라 | `rows: {{userId, name, floor, place, coins, bonus, ghost, summit}}` | 결과 표. `floor`는 통과한 층의 개수(층 번호가 아니다. 유령은 무너진 층을 건너뛴다), `summit`은 정상에 닿았는지(유령 포함), `coins`는 합계, `bonus`는 배수로 더 받은 몫 |
+| `Notice` | 서버→클라 | `code: string, a: any?, b: any?` | `"RoundStart"`, `"Warn"`(a=층), `"Collapse"`(a=층), `"Ghost"`, `"Finish"`(a=순위, 유령은 0), `"Speedup"`(a=새 간격 초, b=처음 간격 대비 배율), `"Arrive"`(a=층. 서버가 그 층 시작 발판으로 옮긴 직후) |
+| `RoundResult` | 서버→클라 | `rows: {{userId, name, floor, place, coins, bonus, ghost, summit}}` | 결과 표. `floor`는 통과한 층의 개수(층 번호가 아니다. 유령은 무너진 층을 건너뛴다), `summit`은 정상에 닿았는지(유령 포함), `coins`는 합계, `bonus`는 배수로 더 받은 몫. 자기 줄이 없으면(탑에 안 들어간 사람) 클라이언트는 결과 창을 열지 않는다 |
 | `HazardHit` | 클라→서버 | 없음 | 위험물에 닿아 클라이언트가 자기 캐릭터를 층 시작 발판으로 이미 옮겼다는 알림 (통계용). 0.5초에 1회 제한. M2부터 쓴다 |
 
 클라이언트가 보내는 값으로 보상이나 층을 정하지 않는다.
@@ -241,6 +244,7 @@ Round.forcePhase(phase: string): ()         -- debug only
 - 떨어짐: 캐릭터 루트가 도전 중인 층 바닥판 윗면보다 `FallMargin`(12스터드) 넘게 아래로 가면 그 층의 `startCFrame`으로 옮긴다. 아래층 도착 발판에 서 있으면 루트가 약 7 아래라 걸리지 않는다 (통과 판정 직후와, 구멍으로 도로 떨어져 도착 발판에 선 경우). 서버가 옮긴 직후 0.6초는 판정을 쉰다.
 - 무너짐: `FirstCollapse` 뒤 1층, 그 뒤 `CollapseInterval`마다 한 층. `CollapseWarn`초 전에 `setWarn`. 누가 완등할 때마다 남은 간격에 `FinishSpeedup`을 곱한다 (최소 `MinInterval`).
 - 유령: 층 `k`가 무너질 때 `WT_Current <= k`이고 완등하지 않은 사람은 `WT_Ghost = true`, `WT_Current = k+1`이 된다. 그중 **이번 라운드에 탑에 들어온 적이 있는 사람만** 그 층 시작 발판으로 옮긴다. 광장에 있는 사람은 옮기지 않는다 (상점을 보거나 쉬는 사람을 끌고 가지 않는다). 첫 무너짐 뒤에 접속한 사람도 유령이고 광장에 그대로 둔다.
+- 무너질 때의 이동: 탑 안에 있던 사람은 `GhostDrop`(0.6초) 동안 바닥과 함께 떨어진 뒤 다음 층으로 옮긴다. 그동안 위치 판정을 쉰다. `"Ghost"` 알림은 옮길 때 보낸다.
 - 늦은 입장: 1층이 무너진 뒤에는 걸어 들어갈 입구가 없다. 탑에 들어온 적이 없는 사람이 1층이 있던 자리(탑 바닥 48×48, 바닥에서 높이 `FloorHeight`까지)에 들어서면 `Tower.startCFrame(WT_Current)`로 올려 보내고 들어온 것으로 친다.
 - 완등: `Tower.inSummit(pos)`이고 `WT_Current == 9`일 때. 유령이 아니면 `WT_Place`를 매기고 보상을 준다. 유령은 알림만 준다.
 - 완등자가 나오면 진행 중인 무너짐 간격도 줄인다. 이미 경고한 층은 그대로 두고, 경고 10초는 늘 남긴다.
@@ -248,13 +252,15 @@ Round.forcePhase(phase: string): ()         -- debug only
 - 같은 라운드에 나갔다 다시 들어오면 진행을 이어 간다 (보상 중복 방지). 나간 사람은 결과 표와 종료 조건에서 빠진다.
 - 광고나 로딩 중인 사람은 `Player.Presence`가 Connected가 된 뒤 참가한다.
 - 서버가 캐릭터를 옮길 때 `RequestStreamAroundAsync`를 부르지만 기다리지 않는다.
-- 끝: 8층이 무너졌거나, 접속한 사람이 모두 완등했을 때.
+- 끝: 8층이 무너졌거나, 탑에 들어온 접속자가 모두 정상에 닿고 `SummitStay`(7초)가 지났을 때. 종과 경치를 볼 시간이다.
+- 참가 코인: 끝날 때 접속해 있고 한 번이라도 층 바닥에서 `TryHeight`(6스터드) 넘게 올라간 사람에게 `TakePart`(20)를 준다. 사유는 `"part"`이고 배수가 붙는다. 결과 단계 명령보다 먼저 보내서 결과 표의 코인에 들어간다.
 - 캐릭터가 다시 생기면(리셋) Active 중에는 도전 중인 층의 시작 발판으로 옮긴다.
 
 ### 5.6 `Server.Services.Reward`
 ```lua
 Reward.floor(player, n: number, ghost: boolean): number      -- returns coins granted
 Reward.finish(player, place: number): number
+Reward.part(player): (number, number)                        -- taking part; total, bonus part
 Reward.resetRound(player): ()
 Reward.grant(player, base: number, reason: string): (number, number)   -- total granted, bonus part
 Reward.multiplier(player): number                            -- product of all sources; 1 in M1

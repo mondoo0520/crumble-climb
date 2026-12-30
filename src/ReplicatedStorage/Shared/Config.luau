@@ -81,6 +81,8 @@ Config.Round = {
 	CollapseWarn = 10,
 	FinishSpeedup = 0.9,
 	MinInterval = 22,
+	GhostDrop = 0.6, -- seconds a player falls along with the floor before going on as a ghost
+	SummitStay = 7, -- seconds on the summit after the last climber got there, before the round ends
 	CollapseEnabled = true,
 	FallMargin = 12, -- root this far below the current floor plate counts as a fall (standing on the goal platform below is about 7)
 	FallCheckInterval = 0.2,
@@ -92,6 +94,8 @@ Config.Reward = {
 	Finish = 100,
 	Place = { 50, 30, 20 },
 	GhostFactor = 0.5,
+	TakePart = 20, -- at the end of the round, for everybody who climbed at all
+	TryHeight = 6, -- a root this far above the floor plate has jumped: that counts as climbing
 }
 
 Config.AntiCheat = {
@@ -350,7 +354,7 @@ Config.Data = {
 	SettingsBurst = 16,
 }
 Config.Progress = {
-	PlayReasons = { floor = true, finish = true, place = true }, -- these get multipliers and give xp
+	PlayReasons = { floor = true, finish = true, place = true, part = true }, -- these get multipliers and give xp
 	WinMinPlayers = 2, -- a first place counts as a win only when this many took part
 	AttendanceInterval = 0.5, -- Attendance remote: seconds between calls
 }
@@ -464,7 +468,7 @@ Config.Lobby = {
 		MaxUse = 0.85, -- share of the max reach a lesson may ask for
 		Seconds = 20, -- longest run for somebody who makes every jump
 	},
-	Prompt = { Distance = 9 },
+	Prompt = { Distance = 9 }, -- also saved in the plaza of the place; at 11 the stamp stand already asks at the spawn
 	Text = { PixelsPerStud = 40, Font = "rbxasset://fonts/families/BuilderSans.json" },
 	Display = {
 		Range = 40, -- studs from the player
